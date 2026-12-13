@@ -12,4 +12,4 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "subwares-learn"
-database_id = "PASTE-NEW-DATABASE-ID-HERE"
+database_id = "2aecf870-29e2-45cb-b46b-2137039c23a4"
