@@ -1,0 +1,30 @@
+const T = [
+ `CREATE TABLE IF NOT EXISTS schools (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', settings TEXT, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, school_id TEXT NOT NULL, role TEXT NOT NULL, reg_no TEXT, name TEXT, email TEXT, phone TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, photo TEXT, programme_id TEXT, level TEXT, status TEXT NOT NULL DEFAULT 'active', created INTEGER)`,
+ `CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (school_id, email)`,
+ `CREATE UNIQUE INDEX IF NOT EXISTS users_reg ON users (school_id, reg_no)`,
+ `CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, key TEXT NOT NULL, counter INTEGER DEFAULT 0, label TEXT, created INTEGER, last_used INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, user_id TEXT, challenge TEXT NOT NULL, expires INTEGER NOT NULL)`,
+
+ `CREATE TABLE IF NOT EXISTS depts (id TEXT PRIMARY KEY, school_id TEXT, name TEXT)`,
+ `CREATE TABLE IF NOT EXISTS programmes (id TEXT PRIMARY KEY, school_id TEXT, dept_id TEXT, name TEXT, levels TEXT)`,
+ `CREATE TABLE IF NOT EXISTS semesters (id TEXT PRIMARY KEY, school_id TEXT, name TEXT, current INTEGER DEFAULT 0, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS courses (id TEXT PRIMARY KEY, school_id TEXT, code TEXT, title TEXT, units INTEGER DEFAULT 2, dept_id TEXT, level TEXT, semester_id TEXT, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS course_lect (course_id TEXT, user_id TEXT, PRIMARY KEY (course_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS enrol (course_id TEXT, user_id TEXT, PRIMARY KEY (course_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, school_id TEXT, course_id TEXT, title TEXT, body TEXT, link TEXT, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS assigns (id TEXT PRIMARY KEY, school_id TEXT, course_id TEXT, title TEXT, body TEXT, due INTEGER, max INTEGER DEFAULT 10, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS subs (id TEXT PRIMARY KEY, assign_id TEXT, user_id TEXT, text TEXT, link TEXT, score REAL, feedback TEXT, created INTEGER, UNIQUE (assign_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS quizzes (id TEXT PRIMARY KEY, school_id TEXT, course_id TEXT, title TEXT, minutes INTEGER DEFAULT 20, open INTEGER DEFAULT 0, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS qs (id TEXT PRIMARY KEY, quiz_id TEXT, text TEXT, opts TEXT, ans INTEGER, marks INTEGER DEFAULT 1)`,
+ `CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, quiz_id TEXT, user_id TEXT, started INTEGER, submitted INTEGER, score REAL, total REAL, UNIQUE (quiz_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS scores (course_id TEXT, user_id TEXT, ca REAL DEFAULT 0, exam REAL DEFAULT 0, released INTEGER DEFAULT 0, PRIMARY KEY (course_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS att_sessions (id TEXT PRIMARY KEY, school_id TEXT, course_id TEXT, title TEXT, opens INTEGER, closes INTEGER, by TEXT)`,
+ `CREATE TABLE IF NOT EXISTS att (session_id TEXT, user_id TEXT, at INTEGER, PRIMARY KEY (session_id, user_id))`,
+ `CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, school_id TEXT, course_id TEXT, title TEXT, body TEXT, created INTEGER, by TEXT)`,
+ `CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, school_id TEXT, subject TEXT, body TEXT, status TEXT DEFAULT 'open', reply TEXT, created INTEGER)`,
+ `CREATE TABLE IF NOT EXISTS resets (id TEXT PRIMARY KEY, user_id TEXT, token_hash TEXT, expires INTEGER, used INTEGER DEFAULT 0)`,
+ `CREATE TABLE IF NOT EXISTS qa (attempt_id TEXT, q_id TEXT, pick INTEGER, PRIMARY KEY (attempt_id, q_id))`,
+ `CREATE TABLE IF NOT EXISTS fails (k TEXT PRIMARY KEY, n INTEGER, until INTEGER)`];
+let done = false;
+export async function ensureSchema(env) { if (done) return; for (const t of T) await env.DB.prepare(t).run(); done = true; }

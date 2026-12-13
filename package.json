@@ -1,0 +1,1 @@
+{ "name": "subwares-learn", "version": "1.0.0", "private": true, "type": "module", "scripts": { "deploy": "wrangler deploy", "test": "node --no-warnings test/webauthn.test.mjs && node --no-warnings test/worker.test.mjs && node --no-warnings test/lms.test.mjs" }, "devDependencies": { "wrangler": "^4" } }
