@@ -1,114 +1,150 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Subwares Learn</title><meta name="theme-color" content="#0F172A">
-<style>
-:root{--navy:#0f172a;--teal:#14b8a6;--tealD:#0f766e;--amber:#f59e0b;--bg:#f1f5f9;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bad:#b91c1c}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-h1,h2,h3{margin:0 0 8px;letter-spacing:-.01em}h1{font-size:1.4rem}h2{font-size:1.15rem}h3{font-size:1rem}
-button,input,select,textarea{font:inherit;color:inherit}input,select,textarea{width:100%;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff}textarea{resize:vertical}input:focus,select:focus,textarea:focus{outline:3px solid #5eead433;border-color:var(--teal)}
-label{display:block;font-weight:600;font-size:.88rem;margin:0 0 12px}label>input,label>select,label>textarea{margin-top:5px;font-weight:400}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1.5px solid var(--navy);background:#fff;color:var(--navy);padding:9px 16px;border-radius:10px;font-weight:650;cursor:pointer;text-decoration:none}.btn.pri{background:var(--navy);color:#fff}.btn.go{background:var(--amber);border-color:var(--amber);color:#111}.btn.sm{padding:5px 11px;font-size:.84rem}.btn.bad{border-color:#fca5a5;color:var(--bad)}.btn:disabled{opacity:.5}
-.wrap{max-width:960px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-left))}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;min-width:0}
-.auth{max-width:420px;margin:6vh auto}.auth h1{margin-bottom:4px}.mut{color:var(--mut)}.err{background:#fee2e2;color:#991b1b;padding:10px 12px;border-radius:10px;margin-bottom:12px;font-weight:600}.okm{background:#d1fae5;color:#065f46;padding:10px 12px;border-radius:10px;margin-bottom:12px;font-weight:600}
-header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:10}header .wrap{display:flex;align-items:center;gap:10px;padding-block:10px;flex-wrap:wrap}header b{font-size:1.05rem}header .sp{flex:1}header .btn{background:transparent;color:#fff;border-color:#475569}
-nav{display:flex;gap:4px;overflow-x:auto;padding:8px 0}nav button{border:0;background:#e2e8f0;border-radius:99px;padding:7px 14px;font-weight:600;cursor:pointer;white-space:nowrap}nav button.on{background:var(--teal);color:#042f2e}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.item{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}.item>.t{flex:1;min-width:0;overflow-wrap:anywhere}
-.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:.74rem;font-weight:700;background:#e2e8f0}.pill.g{background:#d1fae5;color:#065f46}.pill.y{background:#fef3c7;color:#92400e}.pill.r{background:#fee2e2;color:#991b1b}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:.75rem;text-transform:uppercase;color:var(--mut)}.tw{overflow-x:auto}td input{padding:6px 8px;min-width:64px}
-details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:10px;background:#fff}summary{cursor:pointer;font-weight:650}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.big{font:700 2rem/1 system-ui}.timer{font:700 1.4rem system-ui;color:var(--bad)}.q{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}.q label{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0}.q input{width:auto}
-img.ph{width:96px;height:96px;object-fit:cover;border-radius:12px}.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:10px;z-index:30;max-width:92vw}
-@media print{header,nav,.noprint{display:none!important}body{background:#fff}.card{border:0}}
-</style></head><body><div id="app"></div><script>
-(function(){'use strict';
-const $=document.getElementById('app');let TOK='',ME=null,SCH=null,VIEW='',COURSE=null,tmr=null;
-try{TOK=sessionStorage.getItem('t')||''}catch(e){}
-const h=(t,a,...k)=>{const e=document.createElement(t);for(const x in(a||{})){const v=a[x];if(x==='class')e.className=v;else if(x.startsWith('on'))e.addEventListener(x.slice(2),v);else if(v===true)e.setAttribute(x,'');else if(v!==false&&v!=null)e.setAttribute(x,v)}for(const c of k.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c));return e};
-const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const unb=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
-async function api(p,m,b,tok){const r=await fetch('/api/'+p,{method:m||'GET',headers:{'content-type':'application/json',...((tok||TOK)?{authorization:'Bearer '+(tok||TOK)}:{})},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(e){}if(r.status===401&&ME&&!tok){ME=null;TOK='';login()}if(!r.ok)throw new Error(j.error||'Something went wrong.');return j}
-const toast=t=>{const e=h('div',{class:'toast'},t);document.body.append(e);setTimeout(()=>e.remove(),2600)};const fail=e=>toast(e.message||String(e));
-const D=t=>t?new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
-const msg=(el,t,ok)=>el.replaceChildren(t?h('div',{class:ok?'okm':'err'},t):'');
-const fld=(l,i)=>h('label',{},l,i);
-// ---------- biometric helpers (real fingerprint/face prompt happens on the device) ----------
-async function bioEnrol(tok,photo){const o=await api('passkey/register/options','POST',{},tok);const pk={challenge:unb(o.challenge),rp:o.rp,user:{id:unb(o.user.id),name:o.user.name,displayName:o.user.displayName},pubKeyCredParams:o.pubKeyCredParams,authenticatorSelection:o.authenticatorSelection,attestation:'none',timeout:o.timeout,excludeCredentials:o.excludeCredentials.map(c=>({type:'public-key',id:unb(c.id)}))};
- const c=await navigator.credentials.create({publicKey:pk});return api('passkey/register','POST',{response:{clientDataJSON:b64u(c.response.clientDataJSON),attestationObject:b64u(c.response.attestationObject)},photo},tok)}
-async function assertion(o){const c=await navigator.credentials.get({publicKey:{challenge:unb(o.challenge),rpId:o.rpId,allowCredentials:o.allowCredentials.map(x=>({type:'public-key',id:unb(x.id)})),userVerification:'required',timeout:o.timeout}});return{id:c.id,response:{clientDataJSON:b64u(c.response.clientDataJSON),authenticatorData:b64u(c.response.authenticatorData),signature:b64u(c.response.signature)}}}
-async function bioVerify(tok){const o=await api('passkey/verify/options','POST',{},tok);return api('passkey/verify','POST',await assertion(o),tok)}
-function noBio(){return!(window.PublicKeyCredential&&navigator.credentials)}
-const shrink=f=>new Promise((res,rej)=>{const im=new Image,u=URL.createObjectURL(f);im.onload=()=>{const s=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.7))};im.onerror=()=>rej(new Error('That photo could not be read.'));im.src=u});
-// ---------- sign in ----------
-function login(){const e=h('div'),s=h('input',{id:'school',autocapitalize:'characters',required:true}),i=h('input',{id:'idf',autocomplete:'username',required:true}),p=h('input',{id:'pw',type:'password',autocomplete:'current-password',required:true});
- try{s.value=localStorage.getItem('school')||''}catch(x){}
- $.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Subwares Learn'),h('p',{class:'mut'},'Sign in with your school code.'),e,
- h('form',{onsubmit:async ev=>{ev.preventDefault();msg(e,'');try{const r=await api('auth/login','POST',{school:s.value,identifier:i.value,password:p.value});try{localStorage.setItem('school',s.value.toUpperCase())}catch(x){}ME=r.user;if(r.step==='done'){TOK=r.token;return start()}bio(r)}catch(x){msg(e,x.message)}}},fld('School code',s),fld('Registration number or email',i),fld('Password',p),h('button',{class:'btn pri',id:'go',type:'submit'},'Continue')),
- h('p',{},h('a',{href:'#',onclick:ev=>{ev.preventDefault();forgot()}},'Forgot password'),' · ',h('a',{href:'#',onclick:ev=>{ev.preventDefault();signup()}},'Register a school')))))}
-function bio(r){const pre=r.token,e=h('div');
- if(noBio())return $.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Device not supported'),h('p',{},'This browser cannot use fingerprint or face unlock. Use a recent Chrome, Safari or Edge on a phone or laptop with a screen lock set.'),h('button',{class:'btn',onclick:login},'Back'))));
- if(r.step==='verify')return $.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Confirm it is you'),h('p',{class:'mut'},'Hello '+(ME.name||'')+'. Use your fingerprint or face unlock on this device.'),e,h('button',{class:'btn pri',id:'bio',onclick:async()=>{msg(e,'');try{const x=await bioVerify(pre);TOK=x.token;start()}catch(x){msg(e,x.name==='NotAllowedError'?'The check was cancelled or failed. Try again.':x.message)}}},'Use fingerprint / face'),' ',h('button',{class:'btn',onclick:login},'Back'))));
- const ph=h('input',{type:'file',id:'photo',accept:'image/*',capture:'user'}),need=ME.role!=='admin';
- $.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Register this device'),h('p',{class:'mut'},'First time here. You will register your own fingerprint or face unlock. Your fingerprint or face never leaves your phone.'),e,need?fld('Take a clear photo of your face (your school keeps it to check attendance)',ph):'',h('button',{class:'btn pri',id:'bio',onclick:async()=>{msg(e,'');try{let p64='';if(need){if(!ph.files[0])throw new Error('Please take your photo first.');p64=await shrink(ph.files[0])}const x=await bioEnrol(pre,p64);TOK=x.token;start()}catch(x){msg(e,x.name==='NotAllowedError'?'Registration was cancelled. Try again.':x.name==='InvalidStateError'?'This device is already registered.':x.message)}}},'Register fingerprint / face'),' ',h('button',{class:'btn',onclick:login},'Back'))))}
-function forgot(){const e=h('div'),s=h('input',{required:true,autocapitalize:'characters'}),m=h('input',{type:'email',required:true});$.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Reset password'),e,h('form',{onsubmit:async ev=>{ev.preventDefault();try{const r=await api('auth/forgot','POST',{school:s.value,email:m.value});msg(e,r.message,1)}catch(x){msg(e,x.message)}}},fld('School code',s),fld('Email',m),h('button',{class:'btn pri'},'Send link'),' ',h('button',{class:'btn',type:'button',onclick:login},'Back')))))}
-function resetPage(tok){const e=h('div'),p=h('input',{type:'password',required:true,minlength:8});$.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'New password'),e,h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('auth/reset','POST',{token:tok,password:p.value});location.hash='';login();toast('Password changed')}catch(x){msg(e,x.message)}}},fld('New password (8+ characters)',p),h('button',{class:'btn pri'},'Save')))))}
-function signup(){const e=h('div'),v={};const f=(k,l,t)=>{v[k]=h('input',{type:t||'text',required:true});return fld(l,v[k])};$.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Register your school'),h('p',{class:'mut'},'We review each school before it goes live.'),e,h('form',{onsubmit:async ev=>{ev.preventDefault();try{const r=await api('school/signup','POST',{schoolName:v.s.value,adminName:v.a.value,email:v.e.value,password:v.p.value});msg(e,'Received. Your school code is '+r.code+'. Keep it. You can sign in once we approve you.',1)}catch(x){msg(e,x.message)}}},f('s','School name'),f('a','Your name'),f('e','Your email','email'),f('p','Password (8+ characters)','password'),h('button',{class:'btn pri'},'Register school'),' ',h('button',{class:'btn',type:'button',onclick:login},'Back')))))}
-function ownerLogin(){const e=h('div'),m=h('input',{type:'email',required:true}),p=h('input',{type:'password',required:true}),c=h('input',{type:'password'});$.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h1',{},'Platform owner'),e,h('form',{onsubmit:async ev=>{ev.preventDefault();try{let r;try{r=await api('owner/login','POST',{email:m.value,password:p.value})}catch(x){if(c.value)r=await api('owner/setup','POST',{code:c.value,email:m.value,password:p.value});else throw x}TOK=r.token;ME={role:'owner',name:'Owner'};start()}catch(x){msg(e,x.message)}}},fld('Email',m),fld('Password',p),fld('Setup code (first time only)',c),h('button',{class:'btn pri'},'Sign in')))))}
-// ---------- shell ----------
-async function start(){try{sessionStorage.setItem('t',TOK)}catch(e){}
- if(ME&&ME.role==='owner'){SCH={name:'Platform'}}else{try{const r=await api('me');ME=r.user;SCH=r.school}catch(e){TOK='';return login()}}
- VIEW=ME.role==='owner'?'schools':'courses';COURSE=null;shell()}
-const NAV={student:[['courses','My courses'],['results','Results'],['notices','Notices'],['account','Account']],lecturer:[['courses','My courses'],['notices','Notices'],['account','Account']],admin:[['courses','Courses'],['people','People'],['academics','Academics'],['notices','Notices'],['settings','Settings'],['support','Support'],['account','Account']],owner:[['schools','Schools'],['tickets','Tickets']]};
-function shell(){clearInterval(tmr);const main=h('div',{id:'main'}),nav=h('nav',{},NAV[ME.role].map(n=>h('button',{class:VIEW===n[0]?'on':'','data-v':n[0],onclick:()=>{VIEW=n[0];COURSE=null;shell()}},n[1])));
- $.replaceChildren(h('header',{},h('div',{class:'wrap'},h('b',{},SCH.name||'Learn'),h('span',{class:'pill'},ME.role),h('span',{class:'sp'}),h('span',{},ME.name||''),h('button',{class:'btn sm',onclick:()=>{TOK='';ME=null;try{sessionStorage.clear()}catch(e){}login()}},'Sign out'))),h('div',{class:'wrap'},nav,main));
- (async()=>{try{if(COURSE)await coursePage(main);else await VIEWS[VIEW](main)}catch(e){main.replaceChildren(h('div',{class:'err'},e.message))}})()}
-const go=()=>shell();
-const VIEWS={
- async courses(m){const r=await api('courses');m.replaceChildren(h('h2',{},ME.role==='student'?'My courses':'Courses'),r.courses.length?h('div',{class:'grid'},r.courses.map(c=>h('div',{class:'card'},h('h3',{},c.code),h('div',{},c.title),h('div',{class:'mut'},c.units+' units · '+(c.level||'')),h('div',{class:'row',style:'margin-top:10px'},h('button',{class:'btn pri sm','data-course':c.code,onclick:()=>{COURSE=c.id;go()}},'Open'))))):h('p',{class:'mut'},ME.role==='admin'?'No courses yet. Add them under Academics.':'No courses yet. Your school will add you to courses.'))},
- async results(m){const r=await api('results');m.replaceChildren(h('h2',{},'My results'),!r.semesters.length?h('p',{class:'mut'},'No released results yet.'):'',...r.semesters.map(s=>h('div',{class:'card'},h('h3',{},s.semester+' · GPA '+s.gpa.toFixed(2)),h('div',{class:'tw'},h('table',{},h('tr',{},['Code','Course','Units','CA','Exam','Total','Grade'].map(x=>h('th',{},x))),s.courses.map(c=>h('tr',{},[c.code,c.title,c.units,c.ca,c.exam,c.total,c.grade].map(x=>h('td',{},String(x))))))))),r.semesters.length?h('div',{class:'card'},h('div',{class:'big'},r.cgpa.toFixed(2)),h('div',{class:'mut'},'Cumulative GPA over '+r.units+' units')):'')},
- async notices(m){const r=await api('notices');m.replaceChildren(h('h2',{},'Notices'),ME.role!=='student'?noticeForm(null):'',r.notices.length?'':h('p',{class:'mut'},'Nothing yet.'),...r.notices.map(n=>h('div',{class:'card'},h('b',{},n.title),' ',n.code?h('span',{class:'pill'},n.code):h('span',{class:'pill g'},'School'),h('div',{class:'mut'},D(n.created)),h('div',{class:'pre'},n.body||''))))},
- async account(m){const c=h('input',{type:'password'}),n=h('input',{type:'password',minlength:8});m.replaceChildren(h('h2',{},'My account'),h('div',{class:'card'},h('p',{},ME.name+' · '+(ME.reg_no||ME.email||'')),h('h3',{},'Change password'),h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('me/password','POST',{current:c.value,password:n.value});c.value=n.value='';toast('Password changed')}catch(x){fail(x)}}},fld('Current password',c),fld('New password (8+)',n),h('button',{class:'btn pri'},'Change'))),h('div',{class:'card'},h('h3',{},'Add another device'),h('p',{class:'mut'},'Got a new phone? Ask your school admin to reset your devices, then sign in on the new phone.'),ME.role!=='student'?h('button',{class:'btn',onclick:async()=>{try{await bioEnrol(TOK,'');toast('Device added')}catch(x){fail(x)}}},'Register this device too'):''))},
- async people(m){const r=await api('admin/users'),acad=await api('academics');const t=h('table',{},h('tr',{},['Name','Role','Sign-in','Device',''].map(x=>h('th',{},x))));
-  r.users.forEach(u=>t.append(h('tr',{},h('td',{},u.name),h('td',{},u.role),h('td',{},u.reg_no||u.email||''),h('td',{},u.devices?h('span',{class:'pill g'},u.devices+' device'+(u.has_photo?' + photo':'')):h('span',{class:'pill y'},'not registered')),h('td',{},h('div',{class:'row'},u.has_photo?h('button',{class:'btn sm',onclick:async()=>{try{const p=await api('admin/photo/'+u.id);modal(h('img',{class:'ph',src:p.photo,alt:u.name,style:'width:200px;height:200px'}))}catch(x){fail(x)}}},'Photo'):'',u.devices?h('button',{class:'btn sm',onclick:async()=>{if(confirm('Remove all devices for '+u.name+'?')){await api('admin/users/reset-passkeys','POST',{id:u.id});go()}}},'Reset devices'):'',h('button',{class:'btn sm',onclick:async()=>{const p=prompt('New password for '+u.name+' (8+ characters)');if(p)try{await api('admin/users/password','POST',{id:u.id,password:p});toast('Password set')}catch(x){fail(x)}}},'Set password'),u.role==='student'?h('button',{class:'btn sm',onclick:()=>transcript(u.id)},'Transcript'):'',u.role==='student'?h('select',{style:'width:auto',onchange:async ev=>{const[pg,lv]=ev.target.value.split('|');await api('acad/profile','POST',{id:u.id,programme_id:pg,level:lv});toast('Saved')}},h('option',{value:'|'},'Programme/level…'),...acad.programmes.flatMap(p=>(p.levels||'').split(',').filter(Boolean).map(l=>h('option',{value:p.id+'|'+l},p.name+' '+l)))):'',h('button',{class:'btn sm bad',onclick:async()=>{await api('admin/users/status','POST',{id:u.id,active:false});go()}},'Lock'))))));
-  const ta=h('textarea',{id:'bulk',rows:5,placeholder:'Name, RegNo or email, role (student/lecturer), optional password\nAda Eze, ND/23/001, student\nMr Bako, bako@school.edu, lecturer'}),e=h('div');
-  m.replaceChildren(h('h2',{},'People'),h('div',{class:'card'},h('h3',{},'Add people'),e,h('p',{class:'mut'},'One per line. Students sign in with their reg number, lecturers with email. A password is generated if you leave it out.'),ta,h('button',{class:'btn pri',id:'addp',onclick:async()=>{const users=ta.value.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(l=>l[0]).map(l=>({name:l[0],reg_no:/@/.test(l[1]||'')?'':l[1],email:/@/.test(l[1]||'')?l[1]:'',role:(l[2]||'student').toLowerCase(),password:l[3]||''}));try{const x=await api('admin/users','POST',{users});ta.value='';e.replaceChildren(h('div',{class:'okm'},'Give each person their sign-in details now. Passwords are not shown again.'),h('div',{class:'tw'},h('table',{id:'creds'},h('tr',{},['Name','Sign-in','Password'].map(z=>h('th',{},z))),x.results.map(z=>h('tr',{},h('td',{},z.name),h('td',{},z.error||z.reg_no||z.email),h('td',{},z.password||''))))))}catch(x){fail(x)}}},'Add')),h('div',{class:'card tw'},t))},
- async academics(m){const r=await api('academics');const q=(path,fields,label)=>{const v={},f=h('form',{class:'row',onsubmit:async ev=>{ev.preventDefault();try{await api(path,'POST',Object.fromEntries(Object.entries(v).map(([k,x])=>[k,x.type==='checkbox'?x.checked:x.value])));go()}catch(x){fail(x)}}},...fields.map(([k,ph,el])=>{v[k]=el||h('input',{placeholder:ph,required:k==='name'||k==='code'||k==='title'});return v[k]}),h('button',{class:'btn pri sm'},label));return f};
-  const dsel=()=>h('select',{},h('option',{value:''},'Department'),...r.depts.map(d=>h('option',{value:d.id},d.name))),ssel=()=>h('select',{},h('option',{value:''},'Semester'),...r.semesters.map(s=>h('option',{value:s.id},s.name)));
-  m.replaceChildren(h('h2',{},'Academics'),h('div',{class:'card'},h('h3',{},'Departments'),r.depts.map(d=>h('div',{class:'item'},d.name)),q('acad/dept',[['name','New department']],'Add')),
-  h('div',{class:'card'},h('h3',{},'Programmes'),r.programmes.map(p=>h('div',{class:'item'},p.name+' ('+p.levels+')')),q('acad/programme',[['name','Programme, e.g. ND Computer Science'],['dept_id','',dsel()],['levels','Levels, e.g. ND1,ND2']],'Add')),
-  h('div',{class:'card'},h('h3',{},'Semesters'),r.semesters.map(s=>h('div',{class:'item'},s.name,' ',s.current?h('span',{class:'pill g'},'current'):'')),q('acad/semester',[['name','e.g. 2025/26 First'],['current','',h('input',{type:'checkbox',style:'width:auto',title:'Current'})]],'Add (tick = current)')),
-  h('div',{class:'card'},h('h3',{},'Add a course'),q('acad/course',[['code','Code, e.g. COM111'],['title','Title'],['units','Units',h('input',{type:'number',value:2,min:1,style:'width:80px'})],['dept_id','',dsel()],['level','Level, e.g. ND1'],['semester_id','',ssel()]],'Add course')),
-  ...r.courses.map(c=>{const ls=h('select',{id:'lec-'+c.code},h('option',{value:''},'Assign a lecturer…'),...r.lecturers.map(l=>h('option',{value:l.id},l.name))),pg=h('select',{id:'prog-'+c.code},h('option',{value:''},'Enrol a programme…'),...r.programmes.map(p=>h('option',{value:p.id},p.name))),lv=h('input',{placeholder:'Level',style:'width:90px'}),rg=h('input',{placeholder:'or reg numbers: nd/1, nd/2'});
-   return h('details',{},h('summary',{},c.code+' · '+c.title+' ('+c.students+' students)'),h('p',{class:'mut'},'Lecturers: '+(c.lecturers||'none')+' · Results: '+(c.released?'released':'not released')),h('div',{class:'row'},ls,h('button',{class:'btn sm',onclick:async()=>{if(ls.value){await api('acad/lecturer','POST',{course_id:c.id,user_id:ls.value});go()}}},'Assign')),h('div',{class:'row',style:'margin-top:8px'},pg,lv,rg,h('button',{class:'btn sm',onclick:async()=>{try{const x=await api('acad/enrol','POST',{course_id:c.id,programme_id:pg.value,level:lv.value,reg_nos:rg.value});toast('Enrolled '+x.enrolled+(x.notFound.length?' · not found: '+x.notFound.join(', '):''));go()}catch(x){fail(x)}}},'Enrol')),h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'btn sm',onclick:()=>{COURSE=c.id;go()}},'Open course'),h('button',{class:'btn sm go',onclick:async()=>{await api('acad/release','POST',{course_id:c.id,on:!c.released});go()}},c.released?'Hide results':'Release results')))}))},
- async settings(m){const g=SCH.grading.map(r=>r.join(',')).join('\n'),ta=h('textarea',{rows:9,id:'grading'});ta.value=g;const bx=h('input',{type:'checkbox',id:'reqbio',style:'width:auto'});bx.checked=SCH.requireBiometric;
-  m.replaceChildren(h('h2',{},'Settings'),h('div',{class:'card'},h('h3',{},'Biometric clearance'),h('label',{style:'display:flex;gap:8px;align-items:center'},bx,'Everyone must use fingerprint or face unlock to sign in'),h('button',{class:'btn pri',onclick:async()=>{try{await api('admin/settings','POST',{requireBiometric:bx.checked});SCH.requireBiometric=bx.checked;toast('Saved')}catch(x){fail(x)}}},'Save')),
-  h('div',{class:'card'},h('h3',{},'Grading scale'),h('p',{class:'mut'},'One row per line: minimum total, letter, points. Default is the ND 4-point scale.'),ta,h('button',{class:'btn pri',style:'margin-top:8px',onclick:async()=>{try{const gr=ta.value.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(l=>l.length===3).map(l=>[+l[0],l[1],+l[2]]);await api('admin/settings','POST',{grading:gr});SCH.grading=gr;toast('Saved')}catch(x){fail(x)}}},'Save scale')))},
- async support(m){const r=await api('tickets'),s=h('input',{required:true}),b=h('textarea',{rows:4,required:true});m.replaceChildren(h('h2',{},'Support'),h('div',{class:'card'},h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('ticket','POST',{subject:s.value,body:b.value});go()}catch(x){fail(x)}}},fld('Subject',s),fld('Message',b),h('button',{class:'btn pri'},'Send to Subwares'))),...r.tickets.map(t=>h('div',{class:'card'},h('b',{},t.subject),' ',h('span',{class:'pill '+(t.reply?'g':'y')},t.status),h('div',{class:'pre'},t.body),t.reply?h('div',{class:'okm',style:'margin-top:8px'},'Reply: '+t.reply):'')))},
- async schools(m){const r=await api('owner/schools');m.replaceChildren(h('h2',{},'Schools'),h('div',{class:'card tw'},h('table',{},h('tr',{},['School','Code','Status','Students','Lecturers','Admin',''].map(x=>h('th',{},x))),r.schools.map(s=>h('tr',{},h('td',{},s.name),h('td',{},s.code),h('td',{},h('span',{class:'pill '+(s.status==='active'?'g':'y')},s.status)),h('td',{},String(s.students)),h('td',{},String(s.lecturers)),h('td',{},s.admin_email||''),h('td',{},h('div',{class:'row'},s.status!=='active'?h('button',{class:'btn sm go','data-approve':s.code,onclick:async()=>{await api('owner/school','POST',{id:s.id,status:'active'});go()}},'Approve'):h('button',{class:'btn sm bad',onclick:async()=>{await api('owner/school','POST',{id:s.id,status:'suspended'});go()}},'Suspend'))))))))},
- async tickets(m){const r=await api('owner/tickets');m.replaceChildren(h('h2',{},'Tickets'),r.tickets.length?'':h('p',{class:'mut'},'None.'),...r.tickets.map(t=>{const a=h('input',{placeholder:'Reply'});return h('div',{class:'card'},h('b',{},t.school+': '+t.subject),h('div',{class:'pre'},t.body),h('div',{class:'row'},a,h('button',{class:'btn sm',onclick:async()=>{await api('owner/ticket','POST',{id:t.id,reply:a.value});go()}},'Reply')))}))}};
-function modal(c){const m=h('div',{style:'position:fixed;inset:0;background:#0f172acc;display:grid;place-items:center;z-index:20;padding:16px',onclick:e=>{if(e.target===m)m.remove()}},h('div',{class:'card',style:'max-width:520px;width:100%;max-height:90vh;overflow:auto'},c,h('div',{style:'margin-top:10px'},h('button',{class:'btn sm',onclick:()=>m.remove()},'Close'))));document.body.append(m)}
-async function transcript(id){try{const t=await api('transcript?id='+id);modal(h('div',{id:'tr'},h('h2',{},t.school+' · Academic record'),h('p',{},t.student.name+' · '+t.student.reg_no),...t.semesters.map(s=>h('div',{},h('b',{},s.semester+' · GPA '+s.gpa.toFixed(2)),h('table',{},s.courses.map(c=>h('tr',{},[c.code,c.title,c.units,c.total,c.grade].map(x=>h('td',{},String(x)))))))),h('p',{},h('b',{},'CGPA '+t.cgpa.toFixed(2)+' ('+t.units+' units)')),h('button',{class:'btn sm noprint',onclick:()=>window.print()},'Print')))}catch(x){fail(x)}}
-function noticeForm(cid){const t=h('input',{required:true}),b=h('textarea',{rows:3});return h('details',{},h('summary',{},'Post a notice'),h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('notice','POST',{course_id:cid,title:t.value,body:b.value});go()}catch(x){fail(x)}}},fld('Title',t),fld('Message',b),h('button',{class:'btn pri sm'},'Post')))}
-// ---------- course page ----------
-async function coursePage(m){const r=await api('course?id='+COURSE),c=r.course,stu=ME.role==='student',sec=(t,...k)=>h('div',{class:'card'},h('h3',{},t),...k);
- const out=[h('div',{class:'row'},h('button',{class:'btn sm',id:'back',onclick:()=>{COURSE=null;go()}},'← Back'),h('h2',{style:'margin:0'},c.code+' · '+c.title))];
- out.push(sec('Lessons',...r.lessons.map(l=>h('details',{},h('summary',{},l.title),h('div',{class:'pre'},l.body||''),l.link?h('p',{},h('a',{href:l.link,target:'_blank',rel:'noopener'},'Open link')):'',!stu?h('button',{class:'btn sm bad',onclick:async()=>{await api('lesson/delete','POST',{id:l.id});go()}},'Delete'):'')),r.lessons.length?'':h('p',{class:'mut'},'No lessons yet.'),stu?'':(()=>{const t=h('input',{required:true}),b=h('textarea',{rows:4}),l=h('input',{placeholder:'https:// link (video, file, etc.)'});return h('details',{},h('summary',{},'Add a lesson'),h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('lesson','POST',{course_id:c.id,title:t.value,body:b.value,link:l.value});go()}catch(x){fail(x)}}},fld('Title',t),fld('Notes',b),fld('Link',l),h('button',{class:'btn pri sm'},'Save lesson')))})()));
- out.push(sec('Assignments',...r.assigns.map(a=>{const body=[h('div',{class:'pre'},a.body||''),h('p',{class:'mut'},'Max '+a.max+(a.due?' · Due '+D(a.due):''))];
-  if(stu){const mine=a.mine,tx=h('textarea',{rows:4,placeholder:'Your answer'}),lk=h('input',{placeholder:'https:// link (optional)'});if(mine){tx.value=mine.text||'';lk.value=mine.link||''}
-   body.push(mine&&mine.score!=null?h('div',{class:'okm'},'Marked: '+mine.score+'/'+a.max+(mine.feedback?' · '+mine.feedback:'')):h('div',{},mine?h('span',{class:'pill g'},'Submitted'):'',tx,lk,h('button',{class:'btn pri sm','data-submit':a.title,onclick:async()=>{try{await api('assign/submit','POST',{assign_id:a.id,text:tx.value,link:lk.value});toast('Submitted');go()}catch(x){fail(x)}}},mine?'Update submission':'Submit')))}
-  else body.push(h('button',{class:'btn sm','data-subs':a.title,onclick:()=>subs(a.id)},'Submissions ('+a.submissions+')'));return h('details',{},h('summary',{},a.title),...body)}),r.assigns.length?'':h('p',{class:'mut'},'None yet.'),stu?'':(()=>{const t=h('input',{required:true}),b=h('textarea',{rows:3}),mx=h('input',{type:'number',value:10}),d=h('input',{type:'datetime-local'});return h('details',{},h('summary',{},'Set an assignment'),h('form',{onsubmit:async ev=>{ev.preventDefault();try{await api('assign','POST',{course_id:c.id,title:t.value,body:b.value,max:mx.value,due:d.value});go()}catch(x){fail(x)}}},fld('Title',t),fld('Instructions',b),fld('Maximum score',mx),fld('Deadline (optional)',d),h('button',{class:'btn pri sm'},'Create')))})()));
- out.push(sec('Quizzes',...r.quizzes.map(q=>h('div',{class:'item'},h('div',{class:'t'},h('b',{},q.title),h('div',{class:'mut'},q.minutes+' min'+(stu?'':' · '+q.questions+' questions · '+q.taken+' taken'))),stu?(q.done?h('span',{class:'pill g'},q.score+'/'+q.total):q.open?h('button',{class:'btn pri sm','data-quiz':q.title,onclick:()=>takeQuiz(q)},'Start'):h('span',{class:'pill'},'Closed')):h('div',{class:'row'},h('button',{class:'btn sm',onclick:async()=>{await api('quiz/open','POST',{id:q.id,on:!q.open});go()}},q.open?'Close':'Open'),h('button',{class:'btn sm',onclick:async()=>{const x=await api('quiz/results?id='+q.id);modal(h('div',{},h('h3',{},q.title),h('table',{},x.rows.map(z=>h('tr',{},h('td',{},z.name),h('td',{},z.reg_no||''),h('td',{},z.score+'/'+z.total))))))}},'Results')))),r.quizzes.length?'':h('p',{class:'mut'},'None yet.'),stu?'':quizBuilder(c.id)));
- out.push(sec('Attendance',...(r.att.map(s=>{const open=Date.now()<s.closes;return h('div',{class:'item'},h('div',{class:'t'},h('b',{},s.title),h('div',{class:'mut'},D(s.opens)+(open?' · open':' · closed'))),stu?(s.mine?h('span',{class:'pill g'},'Present'):open?h('button',{class:'btn pri sm','data-checkin':s.title,onclick:()=>checkin(s.id)},'Check in with fingerprint / face'):h('span',{class:'pill r'},'Absent')):h('button',{class:'btn sm',onclick:()=>attReport(s.id)},s.present+' present'))})),r.att.length?'':h('p',{class:'mut'},'No attendance sessions.'),stu?'':(()=>{const t=h('input',{placeholder:'Title, e.g. Week 3 class'}),mn=h('input',{type:'number',value:30,style:'width:90px'});return h('div',{class:'row'},t,mn,h('button',{class:'btn pri sm',id:'openatt',onclick:async()=>{try{await api('att/open','POST',{course_id:c.id,title:t.value,minutes:mn.value});go()}catch(x){fail(x)}}},'Open attendance (minutes)'))})()));
- if(!stu){const rows=r.roster.map(x=>({...x}));out.push(sec('Scores',h('p',{class:'mut'},'CA out of 30, exam out of 70.'),h('div',{class:'tw'},h('table',{id:'scores'},h('tr',{},['Student','Reg no','CA','Exam','Total'].map(x=>h('th',{},x))),rows.map(x=>{const ca=h('input',{type:'number',min:0,max:30,value:x.ca,'data-ca':x.reg_no}),ex=h('input',{type:'number',min:0,max:70,value:x.exam,'data-exam':x.reg_no}),tt=h('td',{},String(x.ca+x.exam));const up=()=>{x.ca=+ca.value||0;x.exam=+ex.value||0;tt.textContent=String(x.ca+x.exam)};ca.oninput=ex.oninput=up;x._i=[ca,ex];return h('tr',{},h('td',{},x.name),h('td',{},x.reg_no||''),h('td',{},ca),h('td',{},ex),tt)}))),h('button',{class:'btn pri',id:'savescores',style:'margin-top:10px',onclick:async()=>{try{const s=await api('scores','POST',{course_id:c.id,rows:rows.map(x=>({user_id:x.id,ca:x.ca,exam:x.exam}))});toast('Saved '+s.saved+' scores')}catch(x){fail(x)}}},'Save scores')));out.push(noticeForm(c.id))}
- out.push(...r.notices.map(n=>h('div',{class:'card'},h('b',{},n.title),h('div',{class:'mut'},D(n.created)),h('div',{class:'pre'},n.body||''))));m.replaceChildren(...out)}
-async function subs(id){try{const x=await api('assign/subs?id='+id);modal(h('div',{},h('h3',{},x.assign.title),...x.subs.map(s=>{const sc=h('input',{type:'number',value:s.score==null?'':s.score,max:x.assign.max,style:'width:80px'}),fb=h('input',{value:s.feedback||'',placeholder:'Feedback'});return h('div',{class:'q'},h('b',{},s.name+' '+(s.reg_no||'')),h('div',{class:'pre'},s.text||''),s.link?h('a',{href:s.link,target:'_blank',rel:'noopener'},'Link'):'',h('div',{class:'row'},sc,fb,h('button',{class:'btn sm',onclick:async()=>{try{await api('assign/grade','POST',{sub_id:s.id,score:sc.value,feedback:fb.value});toast('Saved')}catch(e){fail(e)}}},'Save')))}),x.subs.length?'':h('p',{},'No submissions yet.')))}catch(e){fail(e)}}
-function quizBuilder(cid){const qs=[],box=h('div'),t=h('input',{placeholder:'Quiz title'}),mn=h('input',{type:'number',value:20});const add=()=>{const q={text:h('input',{placeholder:'Question'}),opts:[h('input',{placeholder:'Option 1'}),h('input',{placeholder:'Option 2'}),h('input',{placeholder:'Option 3 (optional)'}),h('input',{placeholder:'Option 4 (optional)'})],ans:h('select',{},[1,2,3,4].map(i=>h('option',{value:i-1},'Correct: option '+i))),marks:h('input',{type:'number',value:1,style:'width:80px'})};qs.push(q);box.append(h('div',{class:'q'},q.text,...q.opts,h('div',{class:'row'},q.ans,q.marks)))};add();
- return h('details',{},h('summary',{},'Build a quiz'),fld('Title',t),fld('Minutes allowed',mn),box,h('div',{class:'row'},h('button',{class:'btn sm',type:'button',onclick:add},'+ Question'),h('button',{class:'btn pri sm',id:'savequiz',onclick:async()=>{try{await api('quiz','POST',{course_id:cid,title:t.value,minutes:mn.value,questions:qs.map(q=>({text:q.text.value,opts:q.opts.map(o=>o.value).filter(Boolean),ans:+q.ans.value,marks:q.marks.value}))});toast('Quiz saved. Open it when ready.');go()}catch(x){fail(x)}}},'Save quiz')))}
-async function takeQuiz(q){try{const r=await api('quiz/start','POST',{id:q.id}),ans={},tm=h('div',{class:'timer'});const done=async()=>{clearInterval(tmr);try{const s=await api('quiz/submit','POST',{id:q.id,answers:ans});$.replaceChildren(h('div',{class:'auth wrap'},h('div',{class:'card'},h('h2',{},s.late?'Time was up':'Submitted'),h('div',{class:'big'},s.score+' / '+s.total),h('button',{class:'btn pri',id:'qdone',onclick:go},'Back to course'))))}catch(x){fail(x)}};
- const tick=()=>{const left=Math.max(0,Math.round((r.deadline-Date.now())/1000));tm.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)done()};tmr=setInterval(tick,1000);tick();
- $.replaceChildren(h('div',{class:'wrap'},h('div',{class:'card'},h('h2',{},r.title),tm),...r.questions.map((x,i)=>h('div',{class:'q'},h('b',{},(i+1)+'. '+x.text+' ('+x.marks+')'),...x.opts.map((o,j)=>h('label',{},h('input',{type:'radio',name:x.id,onchange:()=>{ans[x.id]=j}}),o)))),h('button',{class:'btn go',id:'qsubmit',onclick:done},'Submit quiz')))}catch(x){fail(x)}}
-async function checkin(sid){try{const o=await api('att/options','POST',{session_id:sid}),a=await assertion(o);await api('att/checkin','POST',{session_id:sid,...a});toast('Attendance recorded');go()}catch(x){fail(x.name==='NotAllowedError'?new Error('The check was cancelled or failed.'):x)}}
-async function attReport(id){try{const x=await api('att/report?id='+id);modal(h('div',{},h('h3',{},x.session.title),h('table',{},x.rows.map(z=>h('tr',{},h('td',{},z.name),h('td',{},z.reg_no||''),h('td',{},z.at?h('span',{class:'pill g'},'Present '+D(z.at)):h('span',{class:'pill r'},'Absent')),h('td',{},z.at?h('button',{class:'btn sm',onclick:async()=>{try{const p=await api('att/photo?session='+id+'&user='+z.id);modal(h('img',{class:'ph',src:p.photo,alt:z.name,style:'width:220px;height:220px'}))}catch(e){fail(e)}}},'Photo'):''))))))}catch(e){fail(e)}}
-// ---------- boot ----------
-window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#reset='))resetPage(location.hash.slice(7))});
-if(location.hash.startsWith('#reset='))resetPage(location.hash.slice(7));else if(location.hash==='#owner')ownerLogin();else if(TOK){start()}else login();
-})();
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="description" content="Practical learning in computing, electronics and embedded systems from Subwares Solutions.">
+  <title>Subwares Learn</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-view="public">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="/" id="brand" aria-label="Home">
+      <span id="brandName">SUBWARES</span><small id="brandSub">LEARN</small>
+    </a>
+    <nav aria-label="Main">
+      <a class="navlink" href="#programmes">Programmes</a>
+      <a class="navlink" href="#about">About</a>
+      <a class="navlink" href="#contact">Contact</a>
+      <a class="navlink" id="mainSiteLink" href="https://subwares.com" rel="noopener">subwares.com</a>
+      <button id="navAuth" class="outline" type="button">Sign in</button>
+      <button id="navLogout" class="outline hidden" type="button">Sign out</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- PUBLIC SITE -->
+    <div id="publicView">
+      <section id="home" class="hero">
+        <div>
+          <p class="eyebrow" id="heroEyebrow">SOFTWARE • HARDWARE • EXPERTISE</p>
+          <h1 id="heroTitle">Learn. Build. <em>Engineer.</em></h1>
+          <p id="heroText">Practical learning across computing, electronics and embedded systems.</p>
+          <div class="actions">
+            <a class="button" href="#programmes">Explore programmes</a>
+            <button class="outline light" id="startSignup" type="button">Create account</button>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="chip">S</div><div class="circuit c1"></div><div class="circuit c2"></div>
+          <small>SUBWARES LEARN</small>
+        </div>
+      </section>
+
+      <section id="programmes" class="section">
+        <p class="eyebrow">LEARNING PATHWAYS</p>
+        <h2>Programmes and courses</h2>
+        <p class="muted">Create an account, apply for a course, and start learning once your application is approved.</p>
+        <div id="courseCards" class="cards"><p class="muted">Loading courses…</p></div>
+      </section>
+
+      <section id="about" class="section pale">
+        <p class="eyebrow">ABOUT</p>
+        <h2 id="aboutTitle">About</h2>
+        <div id="aboutBody" class="prose"></div>
+      </section>
+
+      <section id="contact" class="section">
+        <p class="eyebrow">CONTACT</p>
+        <h2 id="contactTitle">Contact</h2>
+        <div class="contact-grid">
+          <div>
+            <div id="contactBody" class="prose"></div>
+            <p><strong>Email:</strong> <a id="contactEmail" href="mailto:info@subwares.com">info@subwares.com</a></p>
+          </div>
+          <form id="enquiryForm" class="panel" novalidate>
+            <h3>Send an enquiry</h3>
+            <label>Your name<input name="name" autocomplete="name" required maxlength="120"></label>
+            <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+            <label>Message<textarea name="message" required minlength="10" maxlength="2000"></textarea></label>
+            <button class="button" type="submit">Send message</button>
+            <p class="formmsg" id="enquiryMsg" role="status"></p>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <!-- SIGN IN / CREATE ACCOUNT -->
+    <section id="authView" class="section auth hidden">
+      <div class="authbox">
+        <button class="back" id="authBack" type="button">← Back to site</button>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="login" class="tab active">Sign in</button>
+          <button type="button" role="tab" data-tab="register" class="tab">Create account</button>
+        </div>
+
+        <form id="loginForm">
+          <h2>Welcome back</h2>
+          <label>Email<input name="email" type="email" autocomplete="username" required></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="button" type="submit">Sign in</button>
+        </form>
+
+        <form id="registerForm" class="hidden">
+          <h2>Create your account</h2>
+          <label>Full name<input name="full_name" autocomplete="name" required maxlength="120"></label>
+          <label>Email<input name="email" type="email" autocomplete="email" required></label>
+          <label>Password (10+ characters)<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+          <label>Account type
+            <select name="role"><option value="student">Student</option><option value="instructor">Instructor applicant</option></select>
+          </label>
+          <div class="instructor-fields hidden">
+            <label>Qualifications<input name="qualifications" maxlength="500"></label>
+            <label>Skills<input name="skills" maxlength="500"></label>
+            <label>Courses you can teach<input name="proposed_courses" maxlength="500"></label>
+            <label>Teaching experience<textarea name="experience" maxlength="1500"></textarea></label>
+          </div>
+          <button class="button" type="submit">Register</button>
+        </form>
+        <p id="authMessage" class="formmsg" role="status"></p>
+      </div>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section id="dashboardView" class="section hidden">
+      <div class="dashhead">
+        <div>
+          <p class="eyebrow">YOUR LEARNING SPACE</p>
+          <h2 id="dashTitle">Dashboard</h2>
+          <p id="welcome" class="muted"></p>
+        </div>
+      </div>
+      <div id="dashContent"></div>
+    </section>
+
+    <!-- ONE-TIME OWNER SETUP: filled in by app.js only on /setup, and only while no owner exists -->
+    <section id="setupView" class="section auth hidden"></section>
+  </main>
+
+  <footer>
+    <div>
+      <strong>Subwares Learn</strong>
+      <span>We build it. We fix it. We teach it.</span>
+    </div>
+    <div class="footlinks">
+      <a href="https://subwares.com" rel="noopener">subwares.com</a>
+      <a href="mailto:info@subwares.com">info@subwares.com</a>
+      <a href="https://wa.me/2349160735758" rel="noopener" target="_blank">WhatsApp</a>
+      <span>Mon–Fri, 8am–5pm</span>
+    </div>
+    <div class="copy">© <span id="year"></span> Subwares Solutions. All rights reserved.</div>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

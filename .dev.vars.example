@@ -1,4 +1,2 @@
-JWT_SECRET=change-me
-SETUP_CODE=choose-a-private-code
-RESEND_API_KEY=re_xxx
-MAIL_FROM=Subwares Learn <no-reply@subwares.com>
+# Copy to .dev.vars for local development only. Never commit .dev.vars.
+BOOTSTRAP_TOKEN=change-me-to-a-long-random-value

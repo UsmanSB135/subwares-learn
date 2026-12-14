@@ -1,27 +1,74 @@
-# Subwares Learn (multi-school LMS for polytechnics and colleges)
+# Subwares Learn — multi-school LMS (learn.subwares.com)
 
-Cloudflare Worker + D1 only. Email through Resend. No R2, no Supabase.
+Cloudflare Worker + static front end + D1 (`subwares-learn-v2`). No R2.
+Owner: usmansultanb135@gmail.com · Enquiries: info@subwares.com · Sender: no-reply@subwares.com
 
-## What it does
-- Many schools, each in its own private workspace (sign up, platform owner approves).
-- Roles: platform owner, school admin, lecturer, student.
-- Biometric clearance: every person registers their own phone or laptop fingerprint/face unlock (passkey) the first time, and uses it at every sign-in. Students and lecturers also give a registration photo that only the school admin (and the lecturer, for attendance) can see. No fingerprint or face data is ever stored; only a public key.
-- Academics: departments, programmes and levels, semesters, courses, lecturer assignment, enrolment by programme level or reg numbers.
-- Teaching: lessons with links, assignments with deadlines and marking, timed auto-marked quizzes (server-side timer, answers never sent to students).
-- Results: CA (30) and exam (70), editable grading scale (default ND 4-point), GPA and CGPA, release per course, printable transcript.
-- Attendance: lecturer opens a session, students confirm with fingerprint/face, lecturer sees the report and photo.
-- Notices (school-wide and per course), support tickets to the platform owner, password reset by email (students without email: admin sets a password), login lockouts, per-school data isolation.
+## Deploy (redeploys the existing `subwares-learn` Worker)
 
-## Deploy
-1. `npm install`, `npx wrangler login`
-2. `npx wrangler d1 create subwares-learn`, paste the id into `wrangler.toml`
-3. Secrets: `JWT_SECRET`, `SETUP_CODE`, `RESEND_API_KEY`, `MAIL_FROM` (`npx wrangler secret put NAME`)
-4. `npx wrangler deploy`
-5. Cloudflare > subwares-learn > Settings > Domains & Routes > add `learn.subwares.com`
-6. Open `https://learn.subwares.com/#owner`, enter email, password and the SETUP_CODE once to create the platform owner.
-7. A school registers on the home page; approve it under Schools.
+```bash
+npm install
+npx wrangler login
 
-Passkeys need HTTPS and are tied to the domain. Pick the final domain before schools register devices; changing it later makes everyone register again.
+# 1. Check what is already in the database (see "Existing database" below)
+npx wrangler d1 execute subwares-learn-v2 --remote --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
 
-## Tests
-`npm test` (passkey crypto, sign-in, full LMS API) and `node test/e2e.mjs` (browser with a virtual fingerprint sensor; needs Playwright).
+# 2. Apply migrations (safe to repeat: only new ones run)
+npx wrangler d1 migrations apply subwares-learn-v2 --remote
+
+# 3. One-time setup token (long random value; you will type it once on /setup)
+npx wrangler secret put BOOTSTRAP_TOKEN
+
+# 4. Deploy
+npx wrangler deploy
+```
+
+## Create the owner (once, ever)
+
+1. Open **https://learn.subwares.com/setup** (this address is not linked anywhere).
+2. Enter the setup token, your name, **usmansultanb135@gmail.com**, and a strong password.
+3. Remove the token: `npx wrangler secret delete BOOTSTRAP_TOKEN`
+
+After the owner exists, `/setup` redirects to the home page and the setup API answers 404,
+even if the token is still set. Only `OWNER_EMAIL` can ever be the owner.
+The sign-in page only has **Sign in** and **Create account**.
+
+## How schools work
+
+* **SUBWARES SOLUTIONS** is pre-seeded and is the home page: `learn.subwares.com`
+  (also `learn.subwares.com/s/subwares-solutions`).
+* Sign in as owner → **Platform: all schools → Add a school**. You get a share link such as
+  `learn.subwares.com/s/green-hill-college`. Each school has its own name, colour, courses, programmes,
+  students, instructors, lessons, assignments, announcements, About/Contact pages and enquiries.
+* A school administrator (assigned by the owner) runs their school; they cannot see other schools.
+* One account can belong to several schools (a signed-in user can "Join" another school's link).
+
+Roles per school: school administrator · instructor (needs approval, then assignment to a course) · student
+(needs enrolment approval before seeing lessons/assignments).
+
+## Existing database
+
+Migrations `0001` and `0002` are unchanged from the original zip; `0003` applies the fixes.
+If `subwares-learn-v2` already holds tables from a *different* earlier app (different `users`/`courses` columns),
+the migrations cannot reconcile them. Either create a fresh database
+(`npx wrangler d1 create subwares-learn-v3`, then update the `database_id`/`database_name` and the `migrate` script),
+or export the old data first. If it is empty, or only had this project's earlier migrations, just run step 2.
+
+## Custom domain
+
+`wrangler.toml` attaches `learn.subwares.com` to this Worker. If deploy reports that the hostname already has
+a DNS record, delete that `learn` record in Cloudflare DNS (or remove the `routes` block and attach the domain
+under Worker → Settings → Domains & Routes).
+
+## Local testing
+
+```bash
+cp .dev.vars.example .dev.vars
+npm run migrate:local
+npm run dev          # then open http://localhost:8787/setup
+```
+
+## Not included yet
+
+Email sending (password reset, verification, notifications), direct file uploads (students paste a share link),
+cohorts/attendance screens and certificate PDFs. Enquiries from the contact form are stored and shown in the
+school dashboard; they are not emailed.

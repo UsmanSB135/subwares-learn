@@ -1,15 +1,35 @@
 name = "subwares-learn"
 main = "src/worker.js"
-compatibility_date = "2025-01-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_date = "2026-12-01"
+
+# Serve the platform on learn.subwares.com (replaces the earlier deployment on this Worker).
+routes = [
+  { pattern = "learn.subwares.com", custom_domain = true }
+]
 
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
-not_found_handling = "single-page-application"
+# These paths always run through the Worker; everything else is served as static files.
+run_worker_first = ["/api/*", "/s/*", "/setup"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "subwares-learn"
-database_id = "2aecf870-29e2-45cb-b46b-2137039c23a4"
+database_name = "subwares-learn-v2"
+database_id = "c709961b-bc44-49e6-9d4d-45f12aa6bcd2"
+migrations_dir = "migrations"
+
+[vars]
+APP_NAME = "Subwares Learn"
+SITE_URL = "https://learn.subwares.com"
+MAIN_SITE_URL = "https://subwares.com"
+OWNER_EMAIL = "usmansultanb135@gmail.com"
+CONTACT_EMAIL = "info@subwares.com"
+FROM_EMAIL = "no-reply@subwares.com"
+DEFAULT_SCHOOL_SLUG = "subwares-solutions"
+
+# Secret (never put in this file):  npx wrangler secret put BOOTSTRAP_TOKEN
+# It is only used once, to create the owner account, and can be deleted afterwards.
+
+[observability]
+enabled = true
