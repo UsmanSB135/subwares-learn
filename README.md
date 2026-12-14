@@ -72,3 +72,9 @@ npm run dev          # then open http://localhost:8787/setup
 Email sending (password reset, verification, notifications), direct file uploads (students paste a share link),
 cohorts/attendance screens and certificate PDFs. Enquiries from the contact form are stored and shown in the
 school dashboard; they are not emailed.
+
+
+
+
+
+trigger build
