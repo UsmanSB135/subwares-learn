@@ -6,18 +6,24 @@
 //   others   static files from ./public
 
 import { json, fail, loadUser, PAGE_SECURITY_HEADERS } from './lib.js';
-import { dispatch, setupAvailable } from './routes.js';
+import { setupAvailable } from './routes.js';
+import { dispatch } from './core.js';
 
+// A school is chosen by the app through the x-school header (set on /s/<slug> pages).
+// No header = the platform itself (the learn.subwares.com landing page), which has no school.
 async function resolveSchool(req, env) {
   const requested = (req.headers.get('x-school') || '').toLowerCase().trim().slice(0, 80);
-  const slug = requested || env.DEFAULT_SCHOOL_SLUG || 'subwares-solutions';
-  return env.DB.prepare("SELECT * FROM schools WHERE slug=? AND status='active'").bind(slug).first();
+  if (!requested) return { school: null };
+  const school = await env.DB.prepare('SELECT * FROM schools WHERE slug=?').bind(requested).first();
+  return { school: school || null, requested };
 }
+const PLATFORM_PATHS = /^\/api\/(health|setup\/|auth\/|platform\/|schools\/|certificates\/verify|files\/|me\/|notifications|school-logo|platform-logo)/;
 
 // What may this user do in this school?  role: owner | school_admin | instructor | student | instructor_pending | null
 async function loadAccess(user, school, env) {
   if (!user) return { role: null };
   if (user.role === 'owner') return { role: 'owner' };
+  if (!school) return { role: null };
   const m = await env.DB.prepare('SELECT school_role,status FROM school_memberships WHERE school_id=? AND user_id=?')
     .bind(school.id, user.id).first();
   if (!m) return { role: null };
@@ -36,9 +42,17 @@ async function handleApi(req, env, url) {
       if (host !== url.host) return fail('Cross-site requests are not allowed.', 403);
     }
   }
-  const school = await resolveSchool(req, env);
-  if (!school) return fail('School not found or unavailable.', 404);
+  const { school, requested } = await resolveSchool(req, env);
   const user = await loadUser(req, env);
+  if (requested && !school) return fail('That school was not found. Check the link you were given.', 404);
+  if (school && school.status !== 'active') {
+    // Pending/suspended schools are visible only to the platform owner and to that school's own administrators.
+    const a = await loadAccess(user, school, env);
+    if (!(a.role === 'owner' || a.role === 'school_admin')) {
+      return fail(school.status === 'pending' ? 'This school is waiting for approval by Subwares. It will open as soon as it is approved.' : 'This school is currently suspended.', 403);
+    }
+  }
+  if (!school && !PLATFORM_PATHS.test(url.pathname)) return fail('Open your school page first.', 400);
   const access = await loadAccess(user, school, env);
   return dispatch({ req, env, url, method: req.method, path: url.pathname, user, school, access, params: {} });
 }

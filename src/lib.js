@@ -107,7 +107,7 @@ export async function loadUser(req, env) {
   const token = readCookie(req, COOKIE_NAME);
   if (!token) return null;
   return env.DB.prepare(
-    `SELECT u.id,u.full_name,u.email,u.role,u.status FROM sessions s JOIN users u ON u.id=s.user_id
+    `SELECT u.id,u.full_name,u.email,u.role,u.status,u.email_verified FROM sessions s JOIN users u ON u.id=s.user_id
      WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'`)
     .bind(await sha256(token), new Date().toISOString()).first();
 }
@@ -133,4 +133,53 @@ export async function audit(env, schoolId, userId, action, entityType = null, en
       'INSERT INTO audit_logs(id,school_id,actor_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?,?,?)')
       .bind(uid(), schoolId || null, userId || null, action, entityType, entityId, String(details).slice(0, 500)).run();
   } catch { /* auditing must never break a request */ }
+}
+
+// ---------- email (Resend) and in-app notifications ----------
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+export { escHtml };
+
+// Sends one email through Resend. Never throws: a mail problem must not break the request.
+export async function sendMail(env, { to, subject, text, linkUrl, linkLabel }) {
+  if (!env.RESEND_API_KEY || !to) return false;
+  const app = env.APP_NAME || 'Subwares Learn';
+  const from = `${app} <${env.FROM_EMAIL || 'no-reply@subwares.com'}>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172b36">
+<h2 style="color:#0F172A">${escHtml(app)}</h2>
+${String(text || '').split(/\n\s*\n/).map((p) => `<p>${escHtml(p)}</p>`).join('')}
+${linkUrl ? `<p><a href="${escHtml(linkUrl)}" style="background:#087e89;color:#fff;padding:12px 18px;border-radius:6px;text-decoration:none;display:inline-block">${escHtml(linkLabel || 'Open')}</a></p><p style="font-size:12px;color:#5d6f79">If the button does not work, copy this link into your browser:<br>${escHtml(linkUrl)}</p>` : ''}
+<hr style="border:none;border-top:1px solid #dce5e8"><p style="font-size:12px;color:#5d6f79">Subwares Solutions · ${escHtml(env.CONTACT_EMAIL || 'info@subwares.com')}</p></div>`;
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from, to: [to], subject: String(subject).slice(0, 200), html,
+        text: String(text || '') + (linkUrl ? `\n\n${linkLabel || 'Open'}: ${linkUrl}` : ''),
+        reply_to: env.CONTACT_EMAIL || 'info@subwares.com',
+      }),
+    });
+    return r.ok;
+  } catch { return false; }
+}
+
+// In-app notification (the bell) plus an optional email.
+export async function notify(env, { userId, schoolId, title, body = '', link = '', email = false }) {
+  try {
+    await env.DB.prepare('INSERT INTO notifications(id,user_id,school_id,title,body,link) VALUES(?,?,?,?,?,?)')
+      .bind(uid(), userId, schoolId || null, String(title).slice(0, 200), String(body).slice(0, 1000), String(link).slice(0, 300)).run();
+    if (email) {
+      const u = await env.DB.prepare('SELECT email FROM users WHERE id=?').bind(userId).first();
+      if (u) await sendMail(env, { to: u.email, subject: title, text: body, linkUrl: link ? new URL(link, env.SITE_URL || 'https://learn.subwares.com').toString() : '', linkLabel: 'Open' });
+    }
+  } catch { /* notifications must never break a request */ }
+}
+
+// Larger JSON body (file uploads). Returns {} if too big or invalid.
+export async function readBigBody(req, maxChars = 2200000) {
+  try {
+    const text = await req.text();
+    if (text.length > maxChars) return { __toobig: true };
+    return text ? JSON.parse(text) : {};
+  } catch { return {}; }
 }

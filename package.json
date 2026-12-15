@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "test": "node --no-warnings test/lms.test.mjs",
     "migrate:local": "wrangler d1 migrations apply subwares-learn-v2 --local",
     "migrate": "wrangler d1 migrations apply subwares-learn-v2 --remote",
     "deploy": "wrangler deploy"

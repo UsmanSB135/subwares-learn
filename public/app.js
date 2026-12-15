@@ -1,443 +1,408 @@
 'use strict';
-// Subwares Learn front end. No inline scripts/handlers (the site's CSP forbids them).
-
+// Subwares Learn front end (core). No inline scripts or styles: the site CSP forbids them.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-
-const SCHOOL_SLUG = location.pathname.startsWith('/s/')
-  ? decodeURIComponent(location.pathname.split('/')[2] || '') : '';
-const state = { config: null, me: null, access: null, dash: null };
+const SW = (window.SW = { routes: [], acts: {}, forms: {}, S: {} });
+const S = SW.S;
+S.slug = location.pathname.startsWith('/s/') ? decodeURIComponent(location.pathname.split('/')[2] || '') : '';
+S.me = null; S.access = null; S.cfg = null;
 
 // ---------- helpers ----------
-async function api(path, opts = {}) {
+SW.api = async (path, opts = {}) => {
   const headers = { 'content-type': 'application/json', ...(opts.headers || {}) };
-  if (SCHOOL_SLUG) headers['x-school'] = SCHOOL_SLUG;
+  if (S.slug) headers['x-school'] = S.slug;
   const res = await fetch('/api' + path, { ...opts, headers, credentials: 'same-origin' });
+  if (res.headers.get('content-type') && !res.headers.get('content-type').includes('json')) return res;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; e.data = data; throw e; }
   return data;
-}
-const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
-const patch = (path, body) => api(path, { method: 'PATCH', body: JSON.stringify(body || {}) });
-const put = (path, body) => api(path, { method: 'PUT', body: JSON.stringify(body || {}) });
-
-const esc = (v = '') => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const paras = (t) => String(t || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
-const fmtDate = (s) => {
+};
+const api = SW.api;
+const send = (m) => (path, body) => api(path, { method: m, body: JSON.stringify(body || {}) });
+const post = (SW.post = send('POST')), patch = (SW.patch = send('PATCH')), put = (SW.put = send('PUT')), del = (SW.del = send('DELETE'));
+const esc = (SW.esc = (v = '') => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+SW.paras = (t) => String(t || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+SW.date = (s) => {
   if (!s) return '';
-  const d = new Date(String(s).includes('T') ? s : String(s).replace(' ', 'T') + 'Z');
+  const d = new Date(String(s).includes('T') ? s : String(s).length <= 10 ? s + 'T00:00:00' : String(s).replace(' ', 'T') + 'Z');
   return isNaN(d) ? esc(s) : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 };
-const badge = (s) => `<span class="badge ${esc(s)}">${esc(s)}</span>`;
-const safeHref = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : '#');
-const formObj = (f) => Object.fromEntries(new FormData(f).entries());
-
-let toastTimer;
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3800);
-}
-function setMsg(el, text, kind) { el.textContent = text || ''; el.className = 'formmsg' + (kind ? ' ' + kind : ''); }
-
-function setView(view) {
-  document.body.dataset.view = view;
-  $('#authView').classList.toggle('hidden', view !== 'auth');
-  $('#dashboardView').classList.toggle('hidden', view !== 'dashboard');
-  $('#setupView').classList.toggle('hidden', view !== 'setup');
-  const signedIn = !!state.me;
-  $('#navAuth').textContent = signedIn ? 'Dashboard' : 'Sign in';
-  $('#navLogout').classList.toggle('hidden', !signedIn);
-  window.scrollTo(0, 0);
-}
-
-// ---------- public site ----------
-function applyConfig(cfg) {
-  const s = cfg.school;
-  document.title = cfg.is_default_school ? 'Subwares Learn | Subwares Solutions' : `${s.name} | Learning`;
-  if (/^#[0-9a-f]{6}$/i.test(s.brand_color || '')) document.documentElement.style.setProperty('--teal', s.brand_color);
-
-  if (cfg.is_default_school) {
-    $('#brandName').textContent = 'SUBWARES';
-    $('#brandSub').textContent = 'LEARN';
-    $('#heroEyebrow').textContent = 'SOFTWARE • HARDWARE • EXPERTISE';
-    $('#heroTitle').innerHTML = 'Learn. Build. <em>Engineer.</em>';
-    $('#heroText').textContent = s.description || 'Practical learning across computing, electronics and embedded systems.';
-  } else {
-    $('#brandName').textContent = s.name.toUpperCase();
-    $('#brandSub').textContent = 'ON SUBWARES LEARN';
-    $('#heroEyebrow').textContent = 'LEARNING PORTAL';
-    $('#heroTitle').innerHTML = 'Welcome to <em>' + esc(s.name) + '</em>';
-    $('#heroText').textContent = s.description || 'Explore courses and learning opportunities.';
-  }
-  $('#mainSiteLink').href = cfg.main_site;
-  const about = cfg.pages.about || { title: 'About', body: '' };
-  const contact = cfg.pages.contact || { title: 'Contact', body: '' };
-  $('#aboutTitle').textContent = about.title;
-  $('#aboutBody').innerHTML = paras(about.body);
-  $('#contactTitle').textContent = contact.title;
-  $('#contactBody').innerHTML = paras(contact.body);
-  const mail = s.contact_email || cfg.contact_email;
-  $('#contactEmail').textContent = mail;
-  $('#contactEmail').href = 'mailto:' + mail;
-}
-
-async function loadCourses() {
-  const box = $('#courseCards');
-  try {
-    const { courses } = await api('/courses');
-    const published = courses.filter((c) => c.status === 'published');
-    if (!published.length) { box.innerHTML = '<p class="muted">No courses are published yet. Please check back soon.</p>'; return; }
-    const enrolled = new Set((state.dash?.enrollments || []).map((e) => e.course_id));
-    box.innerHTML = published.map((c) => `
-      <article class="course">
-        <span class="tag">${c.duration_weeks ? esc(c.duration_weeks) + ' weeks' : 'Flexible'}${c.programme_title ? ' · ' + esc(c.programme_title) : ''}</span>
-        <h3>${esc(c.title)}</h3>
-        <p>${esc(c.summary || c.description)}</p>
-        ${enrolled.has(c.id) ? '<span class="badge approved">Applied</span>'
-          : `<button class="outline" type="button" data-act="apply" data-id="${esc(c.id)}">${state.me ? 'Apply to this course' : 'Create account to apply'}</button>`}
-      </article>`).join('');
-  } catch { box.innerHTML = '<p class="muted">Courses could not be loaded right now.</p>'; }
-}
-
-$('#enquiryForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const msg = $('#enquiryMsg');
-  try {
-    const d = await post('/enquiries', formObj(e.target));
-    e.target.reset(); setMsg(msg, d.message, 'success');
-  } catch (x) { setMsg(msg, x.message, 'error'); }
-});
-
-// ---------- auth ----------
-function openAuth(tab = 'login') {
-  setView('auth');
-  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  $('#loginForm').classList.toggle('hidden', tab !== 'login');
-  $('#registerForm').classList.toggle('hidden', tab !== 'register');
-  setMsg($('#authMessage'), '');
-}
-$$('.tab').forEach((b) => (b.onclick = () => openAuth(b.dataset.tab)));
-$('#authBack').onclick = () => setView('public');
-$('#startSignup').onclick = () => openAuth('register');
-$('#navAuth').onclick = () => (state.me ? showDashboard() : openAuth('login'));
-$('#registerForm [name=role]').onchange = (e) => $('.instructor-fields').classList.toggle('hidden', e.target.value !== 'instructor');
-
-$('#loginForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    await post('/auth/login', formObj(e.target));
-    e.target.reset();
-    await loadSession();
-    toast('Signed in successfully.');
-    await showDashboard();
-  } catch (x) { setMsg($('#authMessage'), x.message, 'error'); }
-});
-$('#registerForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const d = await post('/auth/register', formObj(e.target));
-    e.target.reset(); $('.instructor-fields').classList.add('hidden');
-    openAuth('login'); setMsg($('#authMessage'), d.message, 'success');
-  } catch (x) { setMsg($('#authMessage'), x.message, 'error'); }
-});
-$('#navLogout').onclick = async () => {
-  try { await post('/auth/logout'); } catch { /* ignore */ }
-  state.me = null; state.access = null; state.dash = null;
-  setView('public'); loadCourses(); toast('Signed out.');
+SW.dt = (s) => { if (!s) return ''; const d = new Date(String(s).includes('T') ? s : String(s).replace(' ', 'T') + 'Z'); return isNaN(d) ? esc(s) : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+SW.badge = (s) => `<span class="badge ${esc(s)}">${esc(String(s).replace(/_/g, ' '))}</span>`;
+SW.safeHref = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : '#');
+SW.formObj = (f) => Object.fromEntries(new FormData(f).entries());
+SW.pct = (n) => (n == null ? '–' : (Math.round(n * 10) / 10) + '%');
+let tt;
+SW.toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 4200); };
+SW.msg = (el, text, kind) => { if (!el) return; el.textContent = text || ''; el.className = 'formmsg' + (kind ? ' ' + kind : ''); };
+SW.base = () => (S.slug ? '/s/' + encodeURIComponent(S.slug) : '/');
+SW.go = (h) => { if (location.hash === h) SW.route(); else location.hash = h; };
+SW.render = (html) => { $('#app').innerHTML = html; window.scrollTo(0, 0); };
+SW.csv = (rows, name) => {
+  const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const blob = new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
+SW.readFile = (file) => new Promise((ok, no) => {
+  const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read that file.')); r.readAsDataURL(file);
+});
+SW.upload = async (file, kind) => {
+  if (!file || !file.size) return null;
+  if (file.size > 1300000) throw new Error('That file is over 1.3 MB. Use a smaller file, or paste a link to it (Google Drive, OneDrive, GitHub).');
+  const d = await SW.readFile(file);
+  return post('/files', { name: file.name, data: d, kind });
+};
+SW.isStaff = () => ['owner', 'school_admin', 'instructor'].includes(S.access && S.access.role);
+SW.isManager = () => ['owner', 'school_admin'].includes(S.access && S.access.role);
 
-async function loadSession() {
-  try {
-    const d = await api('/auth/me');
-    state.me = d.user; state.access = d.access;
-  } catch { state.me = null; state.access = null; }
-}
-
-// ---------- dashboard ----------
-const ROLE_LABEL = { owner: 'Platform owner', school_admin: 'School administrator', instructor: 'Instructor', student: 'Student', instructor_pending: 'Instructor applicant' };
-const panel = (title, html, cls = '') => `<section class="panel ${cls}"><h3>${title}</h3>${html}</section>`;
-const list = (rows, fn, empty = 'Nothing to show yet.') => (rows && rows.length ? rows.map(fn).join('') : `<p class="muted">${empty}</p>`);
-const courseOptions = (courses) => courses.map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('');
-
-async function showDashboard() {
-  setView('dashboard');
-  const role = state.access?.role;
-  const schoolName = state.config.school.name;
-  $('#welcome').textContent = `Signed in as ${state.me.full_name} · ${ROLE_LABEL[role] || 'No role yet'} · ${schoolName}`;
-  $('#dashTitle').textContent = { owner: 'Owner dashboard', school_admin: 'School dashboard', instructor: 'Instructor dashboard', student: 'Student dashboard' }[role] || 'Dashboard';
-  const box = $('#dashContent');
-  box.innerHTML = '<p class="muted">Loading…</p>';
-  try {
-    const d = await api('/dashboard');
-    state.dash = d;
-    if (d.view === 'manager') box.innerHTML = renderManager(d);
-    else if (d.view === 'instructor') box.innerHTML = renderInstructor(d);
-    else if (d.view === 'student') box.innerHTML = renderStudent(d);
-    else if (d.view === 'instructor_pending') {
-      box.innerHTML = `<div class="notice">Your instructor application (${badge(d.application?.status || 'pending')}) is waiting for review by the school administrator. You will get teaching access once it is approved.</div>`;
-    } else {
-      box.innerHTML = `<div class="notice"><p>Your account is not yet part of <strong>${esc(schoolName)}</strong>.</p>
-        <button class="button" type="button" data-act="join">Join ${esc(schoolName)} as a student</button></div>`;
+// ---------- modal ----------
+SW.modal = ({ title, body, wide }) => {
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modalbg" data-act="modal-bg"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${body}</div></div>`;
+  const f = $('input,select,textarea', root); if (f) f.focus();
+  return root;
+};
+SW.closeModal = () => { $('#modalRoot').innerHTML = ''; };
+// Build a form from a field list; onSubmit(values, formEl) is awaited; errors show inside the dialog.
+SW.formModal = ({ title, fields, submit = 'Save', wide, onSubmit, extra = '' }) => {
+  const fld = (f) => {
+    const v = f.value ?? '', n = esc(f.name), help = f.help ? `<span class="help">${esc(f.help)}</span>` : '';
+    if (f.type === 'textarea') return `<label>${esc(f.label)}<textarea name="${n}" ${f.rows ? `rows="${f.rows}"` : ''} ${f.required ? 'required' : ''} placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea>${help}</label>`;
+    if (f.type === 'select') return `<label>${esc(f.label)}<select name="${n}">${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>${help}</label>`;
+    if (f.type === 'checkbox') return `<label class="chk"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}>${esc(f.label)}</label>`;
+    if (f.type === 'file') return `<label>${esc(f.label)}<input type="file" name="${n}" ${f.accept ? `accept="${esc(f.accept)}"` : ''}>${help}</label>`;
+    return `<label>${esc(f.label)}<input name="${n}" type="${f.type || 'text'}" value="${esc(v)}" ${f.required ? 'required' : ''} ${f.min != null ? `min="${f.min}"` : ''} ${f.step ? `step="${f.step}"` : ''} placeholder="${esc(f.placeholder || '')}">${help}</label>`;
+  };
+  const root = SW.modal({ title, wide, body: `<form id="mform" novalidate>${fields.map(fld).join('')}${extra}<p class="formmsg" id="mmsg" role="status"></p><div class="btnrow"><button class="btn" type="submit">${esc(submit)}</button><button class="btn line" type="button" data-act="modal-close">Cancel</button></div></form>` });
+  $('#mform', root).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target, vals = {};
+    for (const f of fields) {
+      const el = form.elements[f.name]; if (!el) continue;
+      vals[f.name] = f.type === 'checkbox' ? el.checked : f.type === 'file' ? el.files[0] || null : el.value;
     }
-    if (d.view === 'manager' && state.access.role === 'owner') await loadPlatform();
-    if (d.view === 'student') loadAvailableCourses(d);
-    wirePageEditor();
-  } catch (x) {
-    if (x.status === 401) { state.me = null; openAuth('login'); setMsg($('#authMessage'), 'Your session expired. Please sign in again.', 'error'); }
-    else box.innerHTML = `<div class="notice">${esc(x.message)}</div>`;
-  }
-}
-
-function renderManager(d) {
-  const s = d.stats;
-  const stats = [['Students', s.students], ['Instructors', s.instructors], ['Courses', s.courses],
-    ['Pending enrolments', s.enrollments_pending], ['Pending instructors', s.applications_pending], ['New enquiries', s.enquiries_new]]
-    .map(([l, n]) => `<div class="stat"><strong>${esc(n)}</strong>${l}</div>`).join('');
-  const pending = d.enrollments.filter((e) => e.status === 'pending');
-  const pageSel = ['about', 'contact'].map((p) => `<option value="${p}">${p[0].toUpperCase() + p.slice(1)}</option>`).join('');
-  return `
-    <div class="stats">${stats}</div>
-    <div class="dashgrid">
-      ${panel('Your school link', `<p class="muted">Share this link with students. They register and sign in on this school's own page.</p>
-        <div class="sharebox"><code>${esc(d.share_url)}</code><button class="outline small" type="button" data-act="copy" data-text="${esc(d.share_url)}">Copy</button></div>`)}
-      ${panel('Enrolment requests', list(pending, (e) => `<div class="item"><b>${esc(e.full_name)}</b><small>${esc(e.email)} · ${esc(e.course_title)} · ${esc(e.delivery_mode)}</small>
-        <div class="row"><button class="button small" type="button" data-act="enrol" data-status="approved" data-id="${esc(e.id)}">Approve</button>
-        <button class="outline danger small" type="button" data-act="enrol" data-status="rejected" data-id="${esc(e.id)}">Reject</button></div></div>`, 'No pending requests.'))}
-      ${panel('Instructor applications', list(d.applications, (a) => `<div class="item"><b>${esc(a.full_name)}</b> ${badge(a.status)}<small>${esc(a.email)}</small>
-        <p>Qualifications: ${esc(a.qualifications)}\nSkills: ${esc(a.skills)}\nCan teach: ${esc(a.proposed_courses)}</p>
-        ${a.status === 'pending' ? `<div class="row"><button class="button small" type="button" data-act="app" data-status="approved" data-id="${esc(a.id)}">Approve</button>
-        <button class="outline danger small" type="button" data-act="app" data-status="rejected" data-id="${esc(a.id)}">Reject</button></div>` : ''}</div>`, 'No applications.'))}
-      ${panel('Courses', list(d.courses, (c) => `<div class="item"><b>${esc(c.title)}</b> ${badge(c.status)}<small>${esc(c.duration_weeks)} weeks</small>
-        <div class="row">${c.status !== 'published' ? `<button class="button small" type="button" data-act="course-status" data-status="published" data-id="${esc(c.id)}">Publish</button>` : `<button class="outline small" type="button" data-act="course-status" data-status="draft" data-id="${esc(c.id)}">Unpublish</button>`}
-        ${c.status !== 'archived' ? `<button class="outline danger small" type="button" data-act="course-status" data-status="archived" data-id="${esc(c.id)}">Archive</button>` : ''}</div></div>`, 'No courses yet.'))}
-      ${panel('Create a course', `<form class="inlineform" data-form="course">
-        <input name="title" placeholder="Course title" required maxlength="160">
-        <select name="programme_id"><option value="">Standalone course (no programme)</option>${d.programmes.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select>
-        <input name="summary" placeholder="Short summary" maxlength="500">
-        <input name="duration_weeks" type="number" min="0" placeholder="Duration in weeks">
-        <input name="enrollment_limit" type="number" min="0" placeholder="Enrolment limit (optional)">
-        <select name="status"><option value="draft">Save as draft</option><option value="published">Publish now</option></select>
-        <button class="button" type="submit">Create course</button></form>`)}
-      ${panel('Create a programme', `<form class="inlineform" data-form="programme">
-        <input name="title" placeholder="Programme title" required maxlength="160">
-        <input name="duration_weeks" type="number" min="0" placeholder="Duration in weeks">
-        <textarea name="description" placeholder="Description" maxlength="1000"></textarea>
-        <button class="button" type="submit">Create programme</button></form>`)}
-      ${panel('Assign instructor to course', `<form class="inlineform" data-form="assign">
-        <select name="instructor_id" required><option value="">Choose approved instructor</option>${d.instructors.map((i) => `<option value="${esc(i.id)}">${esc(i.full_name)} (${esc(i.email)})</option>`).join('')}</select>
-        <select name="course_id" required><option value="">Choose course</option>${courseOptions(d.courses)}</select>
-        <button class="button" type="submit">Assign</button></form>`)}
-      ${panel('Post an announcement', `<form class="inlineform" data-form="announcement">
-        <select name="course_id"><option value="">Whole school</option>${courseOptions(d.courses)}</select>
-        <input name="title" placeholder="Title" required maxlength="200">
-        <textarea name="body" placeholder="Message" required maxlength="4000"></textarea>
-        <button class="button" type="submit">Post</button></form>`)}
-      ${panel('Enquiries from the contact form', list(d.enquiries, (q) => `<div class="item"><b>${esc(q.name)}</b> ${badge(q.status)}<small><a href="mailto:${esc(q.email)}">${esc(q.email)}</a> · ${fmtDate(q.created_at)}</small><p>${esc(q.message)}</p>
-        ${q.status === 'new' ? `<button class="outline small" type="button" data-act="enquiry" data-id="${esc(q.id)}">Mark handled</button>` : ''}</div>`, 'No enquiries.'))}
-      ${panel('Edit site pages', `<form class="inlineform" data-form="page">
-        <select name="slug" id="pageSlug">${pageSel}</select>
-        <input name="title" id="pageTitle" placeholder="Page title" required maxlength="160">
-        <textarea name="body" id="pageBody" rows="6" placeholder="Page text (blank line = new paragraph)" maxlength="5000"></textarea>
-        <button class="button" type="submit">Save page</button></form>`)}
-    </div>
-    <div id="platformArea"></div>`;
-}
-
-async function loadPlatform() {
-  const area = $('#platformArea');
-  try {
-    const { schools } = await api('/platform/schools');
-    area.innerHTML = `<h2 class="platform-title">Platform: all schools</h2><div class="dashgrid">
-      ${panel('Schools', list(schools, (s) => `<div class="item"><b>${esc(s.name)}</b> ${badge(s.status)}<small>${esc(s.students)} students · ${esc(s.courses)} courses</small>
-        <div class="sharebox"><code>${esc(s.share_url)}</code><button class="outline small" type="button" data-act="copy" data-text="${esc(s.share_url)}">Copy link</button></div>
-        <div class="row">${s.status === 'active' ? `<button class="outline danger small" type="button" data-act="school-status" data-status="suspended" data-id="${esc(s.id)}">Suspend</button>` : `<button class="button small" type="button" data-act="school-status" data-status="active" data-id="${esc(s.id)}">Reactivate</button>`}</div></div>`), 'wide')}
-      ${panel('Add a school', `<form class="inlineform" data-form="school">
-        <input name="name" placeholder="School name" required maxlength="120">
-        <input name="slug" placeholder="Link name, e.g. green-hill (optional)" maxlength="60">
-        <textarea name="description" placeholder="Short description shown on the school's page" maxlength="500"></textarea>
-        <input name="contact_email" type="email" placeholder="School contact email (optional)">
-        <label>Brand colour <input name="brand_color" type="color" value="#087f8c"></label>
-        <input name="admin_email" type="email" placeholder="School administrator's email (must already be registered)">
-        <button class="button" type="submit">Create school and get link</button></form>`)}
-      ${panel('Make someone a school administrator', `<form class="inlineform" data-form="school-admin">
-        <select name="school_id" required><option value="">Choose school</option>${schools.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
-        <input name="email" type="email" placeholder="Registered user's email" required>
-        <button class="button" type="submit">Assign administrator</button></form>`)}
-    </div>`;
-  } catch (x) { area.innerHTML = `<div class="notice">${esc(x.message)}</div>`; }
-}
-
-function renderInstructor(d) {
-  return `<div class="dashgrid">
-    ${panel('Assigned courses', list(d.courses, (c) => `<div class="item"><b>${esc(c.title)}</b> ${badge(c.status)}<small>${esc(c.duration_weeks)} weeks</small></div>`, 'No courses assigned to you yet.'))}
-    ${panel('Create lesson', `<form class="inlineform" data-form="lesson">
-      <select name="course_id" required><option value="">Course</option>${courseOptions(d.courses)}</select>
-      <input name="title" placeholder="Lesson title" required maxlength="200">
-      <textarea name="body" placeholder="Lesson text"></textarea>
-      <input name="resource_url" type="url" placeholder="PDF, video or resource link (https://…)">
-      <label><input name="published" type="checkbox" value="1"> Publish lesson</label>
-      <button class="button" type="submit">Save lesson</button></form>`)}
-    ${panel('Create assignment', `<form class="inlineform" data-form="assignment">
-      <select name="course_id" required><option value="">Course</option>${courseOptions(d.courses)}</select>
-      <input name="title" placeholder="Assignment title" required maxlength="200">
-      <textarea name="instructions" placeholder="Instructions"></textarea>
-      <input name="resource_url" type="url" placeholder="Reference link (optional)">
-      <input name="due_at" type="datetime-local">
-      <input name="max_score" type="number" min="1" value="100">
-      <textarea name="rubric_text" placeholder="Rubric criteria, one per line"></textarea>
-      <label><input name="published" type="checkbox" value="1"> Publish assignment</label>
-      <button class="button" type="submit">Create assignment</button></form>`)}
-    ${panel('Post an announcement', `<form class="inlineform" data-form="announcement">
-      <select name="course_id" required><option value="">Course</option>${courseOptions(d.courses)}</select>
-      <input name="title" placeholder="Title" required maxlength="200">
-      <textarea name="body" placeholder="Message" required maxlength="4000"></textarea>
-      <button class="button" type="submit">Post</button></form>`)}
-    ${panel('Submissions', list(d.submissions, (s) => `<div class="item"><b>${esc(s.assignment_title)} — ${esc(s.student_name)}</b> ${badge(s.status)}
-      <small>${fmtDate(s.submitted_at)}${s.score != null ? ` · ${esc(s.score)}/${esc(s.max_score)}` : ''}</small>
-      <p>${esc(s.response_text)}</p>${s.attachment_url ? `<a href="${safeHref(s.attachment_url)}" target="_blank" rel="noopener noreferrer">Open attachment</a>` : ''}
-      <form class="inlineform" data-form="grade" data-id="${esc(s.id)}"><input name="score" type="number" min="0" max="${esc(s.max_score)}" step="any" placeholder="Score (max ${esc(s.max_score)})" value="${s.score ?? ''}" required>
-      <textarea name="feedback" placeholder="Feedback">${esc(s.feedback || '')}</textarea><button class="button" type="submit">Save grade</button></form></div>`, 'No submissions yet.'), 'wide')}
-  </div>`;
-}
-
-function renderStudent(d) {
-  const approved = d.enrollments.some((e) => e.status === 'approved');
-  return `<div class="dashgrid">
-    ${panel('My course applications', list(d.enrollments, (e) => `<div class="item"><b>${esc(e.course_title)}</b> ${badge(e.status)}<small>${esc(e.delivery_mode)}</small></div>`, 'You have not applied for a course yet.'))}
-    ${panel('Available courses', '<div id="availableCourses"><p class="muted">Loading…</p></div>')}
-    ${panel('Lessons', approved ? list(d.lessons, (l) => `<div class="item"><b>${esc(l.title)}</b><small>${esc(l.course_title)}</small><p>${esc(l.body)}</p>${l.resource_url ? `<a href="${safeHref(l.resource_url)}" target="_blank" rel="noopener noreferrer">Open learning resource</a>` : ''}</div>`, 'No lessons have been published yet.')
-      : '<p class="muted">Lessons appear here once a course application is approved.</p>')}
-    ${panel('Assignments', approved ? list(d.assignments, (a) => `<div class="item"><b>${esc(a.title)}</b> ${a.submission_status ? badge(a.submission_status) : ''}
-      <small>${esc(a.course_title)} · Due: ${a.due_at ? fmtDate(a.due_at) : 'not specified'} · Max ${esc(a.max_score)}</small><p>${esc(a.instructions)}</p>
-      ${a.resource_url ? `<a href="${safeHref(a.resource_url)}" target="_blank" rel="noopener noreferrer">Open reference</a>` : ''}
-      ${a.submission_status === 'graded' ? `<div class="notice">Score: <b>${esc(a.score)}/${esc(a.max_score)}</b>${a.feedback ? `<br>${esc(a.feedback)}` : ''}</div>`
-        : a.submission_status ? '<p class="muted">Submitted. Waiting for your instructor.</p>'
-        : `<form class="inlineform" data-form="submit" data-id="${esc(a.id)}"><textarea name="response_text" placeholder="Your answer / note"></textarea>
-          <input name="attachment_url" type="url" placeholder="Share link to your Word/PDF/image file (https://…)"><button class="button" type="submit">Submit</button></form>`}</div>`, 'No assignments yet.')
-      : '<p class="muted">Assignments appear here once a course application is approved.</p>', 'wide')}
-    ${panel('Announcements', list(d.announcements, (a) => `<div class="item"><b>${esc(a.title)}</b><small>${fmtDate(a.created_at)}</small><p>${esc(a.body)}</p></div>`, 'No announcements.'))}
-  </div>`;
-}
-
-async function loadAvailableCourses(d) {
-  const box = $('#availableCourses'); if (!box) return;
-  try {
-    const { courses } = await api('/courses');
-    const taken = new Set(d.enrollments.map((e) => e.course_id));
-    const open = courses.filter((c) => c.status === 'published' && !taken.has(c.id));
-    box.innerHTML = list(open, (c) => `<div class="item"><b>${esc(c.title)}</b><small>${esc(c.duration_weeks)} weeks</small><p>${esc(c.summary)}</p>
-      <button class="outline small" type="button" data-act="apply" data-id="${esc(c.id)}">Apply to this course</button></div>`, 'No other courses are open right now.');
-  } catch { box.innerHTML = '<p class="muted">Could not load courses.</p>'; }
-}
-
-function wirePageEditor() {
-  const sel = $('#pageSlug'); if (!sel) return;
-  const fill = () => { const p = state.config.pages[sel.value] || { title: '', body: '' }; $('#pageTitle').value = p.title; $('#pageBody').value = p.body; };
-  sel.onchange = fill; fill();
-}
-
-// ---------- dashboard actions (event delegation) ----------
-const formHandlers = {
-  course: (d) => post('/courses', d),
-  programme: (d) => post('/programmes', d),
-  assign: (d) => post('/admin/assign-instructor', d),
-  announcement: (d) => post('/announcements', d),
-  lesson: (d, f) => post('/lessons', { ...d, published: f.published.checked }),
-  assignment: (d, f) => {
-    const rubric = String(d.rubric_text || '').split('\n').map((x) => x.trim()).filter(Boolean).map((criterion) => ({ criterion, points: 0 }));
-    delete d.rubric_text;
-    return post('/assignments', { ...d, rubric, published: f.published.checked });
-  },
-  grade: (d, f) => patch('/submissions/' + f.dataset.id, d),
-  submit: (d, f) => post('/submissions', { ...d, assignment_id: f.dataset.id }),
-  school: (d) => post('/platform/schools', d),
-  'school-admin': (d) => post('/platform/school-admins', d),
-  page: async (d) => {
-    const r = await put('/pages/' + d.slug, d);
-    state.config.pages[d.slug] = { title: d.title, body: d.body };
-    applyConfig(state.config);
-    return r;
-  },
+    const btn = $('button[type=submit]', form); btn.disabled = true; SW.msg($('#mmsg'), 'Saving…');
+    try { await onSubmit(vals, form); SW.closeModal(); } catch (x) { SW.msg($('#mmsg'), x.message, 'err'); btn.disabled = false; }
+  });
+};
+SW.confirm = ({ title, text, yes = 'Confirm', danger, onYes }) => {
+  const root = SW.modal({ title, body: `<p>${esc(text)}</p><p class="formmsg" id="mmsg"></p><div class="btnrow"><button class="btn ${danger ? 'danger' : ''}" id="cyes" type="button">${esc(yes)}</button><button class="btn line" type="button" data-act="modal-close">Cancel</button></div>` });
+  $('#cyes', root).addEventListener('click', async () => { try { await onYes(); SW.closeModal(); } catch (x) { SW.msg($('#mmsg'), x.message, 'err'); } });
 };
 
-$('#dashContent').addEventListener('submit', async (e) => {
+// ---------- global event delegation ----------
+SW.acts['modal-close'] = () => SW.closeModal();
+document.addEventListener('click', async (e) => {
+  const bg = e.target.closest('[data-act="modal-bg"]');
+  if (bg && e.target === bg) return SW.closeModal();
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const fn = SW.acts[el.dataset.act]; if (!fn || el.dataset.act === 'modal-bg') return;
+  e.preventDefault();
+  try { await fn(el, e); } catch (x) { SW.toast(x.message || 'Something went wrong.'); }
+});
+document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
   e.preventDefault();
-  try {
-    const r = await formHandlers[f.dataset.form](formObj(f), f);
-    toast(r.message || 'Saved.');
-    if (f.dataset.form === 'school' && r.share_url) toast('School created. Link: ' + r.share_url);
-    if (f.dataset.form === 'school' && r.note) toast(r.note);
-    await showDashboard();
-  } catch (x) { toast(x.message); }
+  const fn = SW.forms[f.dataset.form]; if (!fn) return;
+  const m = $('.formmsg', f); const btn = $('button[type=submit]', f);
+  if (btn) btn.disabled = true; SW.msg(m, 'Please wait…');
+  try { await fn(f, m); } catch (x) { SW.msg(m, x.message, 'err'); } finally { if (btn) btn.disabled = false; }
 });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') SW.closeModal(); });
 
-const actions = {
-  copy: async (b) => { try { await navigator.clipboard.writeText(b.dataset.text); toast('Link copied.'); } catch { toast(b.dataset.text); } },
-  enrol: (b) => patch('/admin/enrollments/' + b.dataset.id, { status: b.dataset.status }),
-  app: (b) => patch('/admin/instructor-applications/' + b.dataset.id, { status: b.dataset.status }),
-  'course-status': (b) => patch('/courses/' + b.dataset.id, { status: b.dataset.status }),
-  enquiry: (b) => patch('/admin/enquiries/' + b.dataset.id),
-  'school-status': (b) => patch('/platform/schools/' + b.dataset.id, { status: b.dataset.status }),
-  join: () => post('/auth/join'),
+
+// ---------- theme, logo and welcome panel ----------
+const mix = (hex, to, t) => { const n = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); const a = n(hex), b = n(to); return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+SW.DEF = {
+  platform: {
+    primary: '#0b1f66', accent: '#1aa3e8', layout: 'split', watermark: true,
+    hero_title: 'One platform. Many schools. Real learning.',
+    hero_text: 'Run your courses, cohorts, assessments and certificates on Subwares LMS. Each school gets its own page, branding, people and administrators.',
+    welcome_title: 'Welcome to Subwares LMS',
+    welcome_text: 'Subwares LMS is a learning platform where schools and training centres run their courses online. Students learn week by week, submit work, take quizzes and earn certificates that anyone can verify.',
+    student_notes: '1. Open your school from the list below and choose Sign up the first time.\n2. Apply for a course and wait for approval. You will get an email from no-reply@subwares.com.\n3. Log in any time to continue learning. Forgot your password? Use Forgot password.',
+    instructor_notes: '1. Open your school and sign up as an instructor. The school administrator approves you.\n2. Once assigned, open your course to edit lessons, assignments, quizzes and grade work.\n3. Want to run your own school? Use Apply your school.',
+    login_note: 'Need help? Email info@subwares.com.', footer_note: '',
+  },
+  school: {
+    welcome_text: '', student_notes: '1. Choose Sign up the first time, then Log in with your email and password.\n2. Apply for a course and wait for approval. You will receive an email when it is approved.\n3. Open your course each week, finish lessons, and submit assignments on time.\n4. Forgot your password? Use Forgot password on the login page.',
+    instructor_notes: '1. Sign up as an instructor. The school administrator will approve you.\n2. Once assigned to a course you can edit it, set assignments and quizzes, and grade work.',
+  },
 };
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-act]'); if (!b) return;
-  const act = b.dataset.act;
-  if (act === 'apply') {
-    if (!state.me) { openAuth('register'); return; }
-    try { const r = await post('/enrollments', { course_id: b.dataset.id }); toast(r.message); await showDashboard(); } catch (x) { toast(x.message); }
-    return;
+SW.theme = (d) => {
+  const r = document.documentElement.style;
+  const pr = (d && d.primary) || SW.DEF.platform.primary, ac = (d && d.accent) || SW.DEF.platform.accent;
+  r.setProperty('--navy', pr); r.setProperty('--navy2', mix(pr, '#ffffff', 0.14)); r.setProperty('--teal', ac); r.setProperty('--teal-d', mix(ac, '#000000', 0.28));
+  r.setProperty('--pale', mix(ac, '#ffffff', 0.93));
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = pr;
+};
+// The design in force on this page: the school's, or the platform owner's.
+SW.design = () => {
+  if (S.slug && S.cfg) { const d = S.cfg.school.design; return { ...SW.DEF.platform, ...d, welcome_title: d.welcome_title || 'Welcome to ' + S.cfg.school.name, welcome_text: d.welcome_text || S.cfg.school.description || '', student_notes: d.student_notes || SW.DEF.school.student_notes, instructor_notes: d.instructor_notes || SW.DEF.school.instructor_notes }; }
+  return { ...SW.DEF.platform, ...Object.fromEntries(Object.entries((S.platform && S.platform.design) || {}).filter(([, v]) => v !== '' && v != null)) };
+};
+SW.logoUrl = () => {
+  if (S.slug && S.cfg) { const sc = S.cfg.school; return sc.has_logo ? '/api/school-logo?s=' + encodeURIComponent(sc.slug) + '&v=' + (S.logoV || 0) : (S.cfg.is_default_school ? '/logo.jpg' : ''); }
+  return S.platform && S.platform.has_logo ? '/api/platform-logo?v=' + (S.logoV || 0) : '/logo.jpg';
+};
+SW.heroWm = () => { const l = SW.logoUrl(); return l && SW.design().watermark ? `<img class="hwm" src="${esc(l)}" alt="" aria-hidden="true">` : ''; };
+SW.list = (t) => { const l = String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean); return l.length ? `<ul class="steps">${l.map((x) => `<li>${esc(x.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ul>` : ''; };
+SW.welcomePanel = () => {
+  const d = SW.design(), logo = SW.logoUrl(), who = S.slug && S.cfg ? S.cfg.school.name : 'Subwares LMS';
+  return `<div class="welcome">${logo && d.watermark ? `<img class="wm" src="${esc(logo)}" alt="" aria-hidden="true">` : ''}
+    <div class="wcontent">${logo ? `<img class="wlogo" src="${esc(logo)}" alt="${esc(who)} logo">` : ''}
+    <h2>${esc(d.welcome_title || 'Welcome')}</h2>${SW.paras(d.welcome_text)}
+    <h3>Students</h3>${SW.list(d.student_notes)}<h3>Instructors</h3>${SW.list(d.instructor_notes)}
+    ${d.login_note ? `<p class="callout">${esc(d.login_note)}</p>` : ''}</div></div>`;
+};
+// Welcome text and the login/sign-up box together; side by side or stacked, as the design says.
+SW.authPage = (inner) => SW.render(`<div class="wrap"><div class="authgrid ${SW.design().layout === 'stacked' ? 'stacked' : ''}">${SW.welcomePanel()}<div class="card authcard">${inner}</div></div></div>`);
+
+// ---------- shell: header and footer ----------
+SW.unread = 0;
+SW.header = () => {
+  const me = S.me, name = S.cfg ? S.cfg.school.name : 'SUBWARES';
+  const lg = SW.logoUrl(), limg = lg ? `<img class="blogo" src="${esc(lg)}" alt="">` : '';
+  const brand = S.slug && S.cfg
+    ? `<a class="brand" href="${SW.base()}">${limg}<span class="bt"><span>${esc(name.toUpperCase())}</span><small>${S.cfg.is_default_school ? 'SCHOOL · ON SUBWARES LMS' : 'ON SUBWARES LMS'}</small></span></a>`
+    : `<a class="brand" href="${SW.base()}">${limg}<span class="bt"><span>SUBWARES</span><small>LMS</small></span></a>`;
+  const nl = (h, t) => `<a class="nl ${location.hash === h ? 'on' : ''}" href="${h}">${t}</a>`;
+  let nav = '';
+  if (S.slug) {
+    nav += nl('#/', 'Home');
+    if (me && S.access && S.access.role) nav += nl('#/dash', 'My learning');
+    nav += nl('#/courses', 'Courses') + nl('#/page/about', 'About') + nl('#/page/contact', 'Contact');
+    if (me && SW.isManager()) nav += nl('#/admin', 'Administration');
+  } else {
+    nav += nl('#/', 'Home') + nl('#/schools', 'Schools') + nl('#/verify', 'Verify certificate') + nl('#/apply', 'Apply your school');
+    if (me && me.role === 'owner') nav += nl('#/owner', 'Platform owner');
   }
-  if (!actions[act]) return;
-  try {
-    const r = await actions[act](b);
-    if (act === 'copy') return;
-    if (act === 'join') await loadSession();
-    toast((r && r.message) || 'Done.');
-    await showDashboard();
-  } catch (x) { toast(x.message); }
+  let right;
+  if (me) {
+    right = `<button class="bell" data-act="bell" aria-label="Notifications">&#128276;${SW.unread ? `<b>${SW.unread}</b>` : ''}</button>
+      <a class="nl" href="#/profile">${esc(me.full_name.split(' ')[0])}</a><button class="btn ghost sm" data-act="logout" type="button">Sign out</button>`;
+  } else {
+    right = `<span class="authbtns"><a class="btn ghost sm" href="#/login">Log in</a><a class="btn light sm" href="#/signup">Sign up</a></span>`;
+  }
+  $('#top').innerHTML = brand + `<nav aria-label="Main">${nav}${right}</nav>`;
+  const fn = S.cfg ? S.cfg.school.name : 'Subwares Learn';
+  $('#foot').innerHTML = `<div><strong>${esc(fn)}</strong>${S.slug ? ' · powered by Subwares Learn' : ' · a learning platform by Subwares Solutions'}</div>
+    <div class="fl"><a href="https://subwares.com" rel="noopener">subwares.com</a><a href="mailto:${esc((S.cfg && S.cfg.school.contact_email) || 'info@subwares.com')}">${esc((S.cfg && S.cfg.school.contact_email) || 'info@subwares.com')}</a>
+    ${S.slug ? '<a href="/">All schools</a>' : ''}<a href="#/verify">Verify a certificate</a>${S.slug ? '' : '<a href="#/owner-login">Platform owner</a>'}</div>
+    <div>&copy; ${new Date().getFullYear()} Subwares Solutions. All rights reserved.</div>`;
+};
+SW.acts.logout = async () => { try { await post('/auth/logout'); } catch { /* ignore */ } S.me = null; S.access = null; SW.unread = 0; SW.header(); SW.go('#/'); };
+SW.acts.bell = async () => {
+  const d = await api('/notifications');
+  SW.modal({ title: 'Notifications', body: (d.notifications.length ? d.notifications.map((n) => `<div class="thread"><strong>${esc(n.title)}</strong>${n.read ? '' : ' <span class="badge pending">new</span>'}<div class="meta">${SW.dt(n.created_at)}</div>${n.body ? `<div>${esc(n.body)}</div>` : ''}</div>`).join('') : '<p class="muted">Nothing yet.</p>') + '<div class="btnrow"><button class="btn line" data-act="modal-close">Close</button></div>' });
+  if (d.unread) { await post('/notifications/read'); SW.unread = 0; SW.header(); }
+};
+SW.refreshMe = async () => {
+  const d = await api('/auth/me'); S.me = d.user; S.access = d.access;
+  SW.unread = 0;
+  if (S.me) { try { SW.unread = (await api('/notifications')).unread; } catch { /* ignore */ } }
+};
+
+// ---------- router ----------
+SW.route = async () => {
+  const h = location.hash || '#/';
+  let m;
+  if ((m = /^#reset=(.+)$/.exec(h))) return SW.viewReset(m[1]);
+  if ((m = /^#verify=(.+)$/.exec(h))) return SW.viewVerify(m[1]);
+  if ((m = /^#course=(.+)$/.exec(h))) return SW.go('#/c/' + m[1]);
+  SW.header();
+  const path = (h.replace(/^#/, '') || '/').split('#')[0];
+  for (const [re, fn] of SW.routes) {
+    const mm = re.exec(path);
+    if (mm) {
+      try { await fn(...mm.slice(1).map((z) => (z === undefined ? z : decodeURIComponent(z)))); } catch (x) { console.error(x.stack); SW.render(`<div class="wrap"><div class="callout bad">${esc(x.message)}</div><p><a href="#/">Back to home</a></p></div>`); }
+      SW.header(); return;
+    }
+  }
+  SW.render('<div class="wrap"><h2>Page not found</h2><p><a href="#/">Go home</a></p></div>');
+};
+const R = (re, fn) => SW.routes.push([re, fn]);
+SW.R = R;
+SW.needLogin = () => { if (!S.me) { SW.go('#/login'); return false; } return true; };
+window.addEventListener('hashchange', () => SW.route());
+
+// ---------- platform landing (learn.subwares.com) ----------
+R(/^\/$/, async () => (S.slug ? SW.schoolHome() : SW.platformHome()));
+SW.platformHome = async () => {
+  const p = S.platform || (S.platform = await api('/platform/public'));
+  const cards = p.schools.map((s) => `<div class="card"><h3><span class="swatch"></span>${esc(s.name)}</h3><p class="muted">${esc(s.description || 'Courses and programmes.')}</p>
+    <a class="btn sm" href="/s/${encodeURIComponent(s.slug)}">${s.slug === p.home_school ? 'Open school' : 'Open school'}</a></div>`).join('');
+  const feat = p.schools.find((s) => s.slug === p.home_school);
+  SW.render(`
+  <section class="hero">${SW.heroWm()}<div class="wrap">
+    <p class="eyebrow">SUBWARES LMS · LEARNING PLATFORM FOR SCHOOLS</p>
+    <h1>${esc(SW.design().hero_title)}</h1>
+    <p>${esc(SW.design().hero_text)}</p>
+    <div class="btnrow"><a class="btn light" href="#/login">Log in</a><a class="btn ghost" href="#/signup">Sign up</a><a class="btn ghost" href="#/apply">Apply your school</a></div>
+  </div></section>
+  ${S.me ? '' : `<section class="section"><div class="wrap"><div class="authgrid ${SW.design().layout === 'stacked' ? 'stacked' : ''}">${SW.welcomePanel()}<div class="card authcard">${SW.loginFormHtml()}</div></div></div></section>`}
+  ${feat ? `<section class="section"><div class="wrap"><p class="eyebrow">FEATURED SCHOOL</p><div class="card"><div class="pagehead"><div><h2>${esc(feat.name)}</h2><p class="muted">${esc(feat.description || 'Programming and electronics programmes: Beginner (4 weeks) and Advanced (10 weeks).')}</p></div><a class="btn" href="/s/${encodeURIComponent(feat.slug)}">Visit ${esc(feat.name)}</a></div></div></div></section>` : ''}
+  <section class="section white"><div class="wrap"><p class="eyebrow">HOW IT WORKS</p><h2>Everything a school needs, in one place</h2>
+    <div class="grid g3">
+      <div class="card"><h3>Courses by week</h3><p>Lessons, readings, assignments with rubrics and quizzes arranged week by week, like the classroom you know.</p></div>
+      <div class="card"><h3>Cohorts and self-paced</h3><p>Run instructor-led cohorts with attendance and timetables, or let students learn at their own pace.</p></div>
+      <div class="card"><h3>Grades and certificates</h3><p>Weighted grades, rubric marking, and numbered certificates with a public verification page.</p></div>
+      <div class="card"><h3>Your school, your link</h3><p>Every school gets its own page, branding, people and administrators. Data never mixes between schools.</p></div>
+      <div class="card"><h3>Forums and notices</h3><p>Course discussions, announcements and email notifications from no-reply@subwares.com.</p></div>
+      <div class="card"><h3>Safe by design</h3><p>Email verification, secure reset links, protected downloads and an audit trail.</p></div>
+    </div></div></section>
+  <section class="section"><div class="wrap dir"><p class="eyebrow">SCHOOLS</p><h2>Schools on the platform</h2><div class="grid g3">${cards || '<p class="muted">No schools yet.</p>'}</div>
+    <p class="muted">Run a school or training centre? <a href="#/apply">Apply to join</a>. Applications are reviewed by the platform owner.</p></div></section>`);
+};
+R(/^\/schools$/, async () => SW.platformHome());
+R(/^\/verify(?:\/(.+))?$/, async (code) => {
+  const show = (r) => r;
+  SW.render(`<div class="wrap narrow"><h2>Verify a certificate</h2><form data-form="verify"><label>Verification code<input name="code" value="${esc(code || '')}" required placeholder="Paste the code printed on the certificate"></label><button class="btn" type="submit">Verify</button><p class="formmsg"></p></form><div id="vres"></div></div>`);
+  if (code) { const f = $('form[data-form=verify]'); f.requestSubmit(); }
 });
-
-// ---------- one-time owner setup (only reachable at /setup while no owner exists) ----------
-async function initSetup() {
-  let available = false;
-  try { available = (await api('/setup/status')).available; } catch { /* treat as unavailable */ }
-  if (!available) { location.replace('/'); return; }
-  document.title = 'Platform setup';
-  const box = $('#setupView');
-  box.innerHTML = `<div class="authbox"><h2>Platform owner setup</h2>
-    <p class="muted">This page works once, to create the platform owner. It disappears as soon as the owner exists.</p>
-    <form id="setupForm">
-      <label>Setup token<input name="bootstrap_token" type="password" autocomplete="off" required></label>
-      <label>Full name<input name="full_name" autocomplete="name" required></label>
-      <label>Owner email<input name="email" type="email" autocomplete="username" required></label>
-      <label>Password (10+ characters)<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
-      <button class="button" type="submit">Create owner</button></form>
-    <p id="setupMsg" class="formmsg" role="status"></p></div>`;
-  setView('setup');
-  $('#setupForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const d = await post('/setup/owner', formObj(e.target));
-      setMsg($('#setupMsg'), d.message + ' Redirecting to sign in…', 'success');
-      setTimeout(() => location.replace('/'), 1800);
-    } catch (x) { setMsg($('#setupMsg'), x.message, 'error'); }
-  });
-}
-
-// ---------- start ----------
-(async function init() {
-  $('#year').textContent = new Date().getFullYear();
-  if (location.pathname === '/setup') { await initSetup(); return; }
+SW.forms.verify = async (f, m) => {
+  const code = SW.formObj(f).code.trim();
   try {
-    state.config = await api('/config');
-  } catch (x) {
-    document.body.innerHTML = `<main class="section"><h1>School not found</h1><p>${esc(x.message)}</p><p><a href="/">Go to Subwares Learn</a></p></main>`;
-    return;
+    const r = await api('/certificates/verify?code=' + encodeURIComponent(code));
+    const c = r.certificate; SW.msg(m, '');
+    $('#vres').innerHTML = `<div class="callout ${r.valid ? '' : 'bad'}"><h3>${r.valid ? 'Valid certificate' : 'This certificate has been revoked'}</h3><p><strong>${esc(c.full_name)}</strong> completed <strong>${esc(c.course_title)}</strong>.</p><p class="meta">Certificate ${esc(c.certificate_number)} · issued ${SW.date(c.issued_at)}</p></div>`;
+  } catch (x) { $('#vres').innerHTML = ''; SW.msg(m, x.status === 404 ? 'No certificate matches that code.' : x.message, 'err'); }
+};
+
+// school application
+R(/^\/apply$/, async () => {
+  if (S.slug) return SW.go('#/');
+  SW.render(`<div class="wrap narrow"><h2>Apply your school</h2><p class="muted">Tell us about your school. The platform owner reviews each application and you will get an email at no-reply@subwares.com when it is approved. You will be the school administrator.</p>
+  <form class="card" data-form="apply"><label>School or training centre name<input name="school_name" required maxlength="120"></label>
+  <label>Your full name<input name="admin_name" required maxlength="120" autocomplete="name"></label>
+  <label>Your email<input name="email" type="email" required autocomplete="email"></label>
+  <label>Password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"><span class="help">If you already have a Subwares Learn account, enter its password.</span></label>
+  <label>What will you teach? (optional)<textarea name="description" maxlength="600"></textarea></label>
+  <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+  <button class="btn" type="submit">Submit application</button><p class="formmsg"></p></form>
+  <p class="muted">Already applied? <a href="#/login">Log in</a> to see its status.</p></div>`);
+});
+SW.forms.apply = async (f, m) => {
+  const d = await post('/schools/apply', SW.formObj(f));
+  f.innerHTML = `<div class="callout"><h3>Application received</h3><p>${esc(d.message || 'We will email you when it is reviewed.')}</p></div>`;
+};
+
+// ---------- school home ----------
+SW.schoolHome = async () => {
+  const cfg = S.cfg, s = cfg.school;
+  const { courses } = await api('/courses');
+  const about = cfg.pages.about;
+  const cc = courses.filter((c) => c.status === 'published').map((c) => `<div class="card"><p class="meta">${esc(c.programme_title || '')}</p><h3>${esc(c.title)}</h3><p>${esc(c.summary || '')}</p><p class="meta">${c.duration_weeks ? c.duration_weeks + ' weeks' : ''}</p><a class="btn sm" href="#/c/${esc(c.id)}">View course</a></div>`).join('');
+  SW.render(`<section class="hero">${SW.heroWm()}<div class="wrap">
+    <p class="eyebrow">${esc(s.name)} · ON SUBWARES LMS</p>
+    <h1>${esc(SW.design().hero_title && SW.design().hero_title !== SW.DEF.platform.hero_title ? SW.design().hero_title : 'Welcome to ' + s.name)}</h1>
+    <p>${esc((SW.design().hero_text && SW.design().hero_text !== SW.DEF.platform.hero_text ? SW.design().hero_text : '') || s.description || 'Explore our courses and start learning.')}</p>
+    <div class="btnrow">${S.me ? '<a class="btn light" href="#/dash">Go to my learning</a>' : '<a class="btn light" href="#/login">Log in</a><a class="btn ghost" href="#/signup">Sign up</a>'}<a class="btn ghost" href="#/courses">Browse courses</a></div>
+  </div></section>
+  <section class="section"><div class="wrap"><p class="eyebrow">COURSES</p><h2>Programmes and courses</h2><div class="grid g3">${cc || '<p class="muted">No courses published yet.</p>'}</div></div></section>
+  ${S.me ? '' : `<section class="section"><div class="wrap"><div class="authgrid ${SW.design().layout === 'stacked' ? 'stacked' : ''}">${SW.welcomePanel()}<div class="card authcard">${SW.loginFormHtml()}</div></div></div></section>`}
+  ${about ? `<section class="section white"><div class="wrap"><p class="eyebrow">ABOUT</p><h2>${esc(about.title)}</h2><div class="prose">${SW.paras(about.body)}</div></div></section>` : ''}
+  <section class="section"><div class="wrap"><p>Questions? <a href="#/page/contact">Contact us</a>. ${esc(SW.design().footer_note || '')}</p></div></section>`);
+};
+R(/^\/courses$/, async () => {
+  if (!S.slug) return SW.platformHome();
+  const { courses } = await api('/courses');
+  SW.render(`<div class="wrap"><h2>All courses</h2><div class="grid g3">${courses.map((c) => `<div class="card"><p class="meta">${esc(c.programme_title || '')} ${c.status !== 'published' ? SW.badge(c.status) : ''}</p><h3>${esc(c.title)}</h3><p>${esc(c.summary || '')}</p><a class="btn sm" href="#/c/${esc(c.id)}">Open</a></div>`).join('') || '<p class="muted">No courses yet.</p>'}</div></div>`);
+});
+R(/^\/page\/([a-z0-9-]+)$/, async (slug) => {
+  const p = S.cfg && S.cfg.pages[slug];
+  if (!p) return SW.render('<div class="wrap"><h2>Page not found</h2></div>');
+  const contact = slug === 'contact';
+  SW.render(`<div class="wrap"><h2>${esc(p.title)}</h2><div class="grid g2"><div class="prose">${SW.paras(p.body)}${contact ? `<p><strong>Email:</strong> ${esc(S.cfg.school.contact_email || 'info@subwares.com')}</p>` : ''}</div>
+  ${contact ? `<form class="card" data-form="enquiry"><h3>Send an enquiry</h3><label>Your name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" required></label><label>Message<textarea name="message" required minlength="10" maxlength="2000"></textarea></label><button class="btn" type="submit">Send</button><p class="formmsg"></p></form>` : ''}</div></div>`);
+});
+SW.forms.enquiry = async (f, m) => { const d = await post('/enquiries', SW.formObj(f)); f.reset(); SW.msg(m, d.message || 'Thank you. We will reply by email.', 'ok'); };
+
+// ---------- auth ----------
+SW.authBox = (inner, tab) => SW.authPage(`<div class="tabs"><a class="${tab === 'login' ? 'on' : ''}" href="#/login">Log in</a>${S.slug ? `<a class="${tab === 'signup' ? 'on' : ''}" href="#/signup">Sign up</a>` : `<a class="${tab === 'signup' ? 'on' : ''}" href="#/signup">Sign up</a>`}</div>${inner}`);
+SW.loginFormHtml = () => `<div class="tabs"><a class="on" href="#/login">Log in</a><a href="#/signup">Sign up</a></div><h2>Log in</h2><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+  <div class="btnrow"><button class="btn" type="submit">Log in</button><a href="#/forgot">Forgot password?</a></div><p class="formmsg" role="alert"></p></form>
+  <p class="muted">New here? <a href="#/signup">Create an account</a>.${S.slug ? '' : ' Running a school? <a href="#/apply">Apply here</a>.'}</p>`;
+R(/^\/login$/, async () => {
+  if (S.me) return SW.afterLogin();
+  SW.authPage(SW.loginFormHtml());
+});
+SW.forms.login = async (f, m) => { await post('/auth/login', SW.formObj(f)); await SW.refreshMe(); SW.header(); await SW.afterLogin(); };
+SW.afterLogin = async () => {
+  if (S.blocked) { try { S.cfg = await api('/config'); S.blocked = null; SW.theme(SW.design()); } catch { /* still closed */ } }
+  if (S.slug) {
+    if (S.access && S.access.role) return SW.go(SW.isManager() && S.access.role !== 'school_admin' && false ? '#/admin' : '#/dash');
+    return SW.go('#/dash');
   }
-  applyConfig(state.config);
-  await loadSession();
-  if (state.me) { await showDashboard(); loadCourses(); } else { setView('public'); loadCourses(); }
-})();
+  if (S.me.role === 'owner') return SW.go('#/owner');
+  const { schools } = await api('/me/schools');
+  if (schools.length === 1) { location.href = '/s/' + encodeURIComponent(schools[0].slug); return; }
+  SW.render(`<div class="wrap narrow"><h2>Choose your school</h2>${schools.length ? schools.map((s) => `<div class="card"><h3>${esc(s.name)}</h3><p class="meta">${esc(s.school_role.replace('_', ' '))} ${SW.badge(s.status)}</p><a class="btn sm" href="/s/${encodeURIComponent(s.slug)}">Open</a></div>`).join('') : '<p>You have not joined a school yet. Open a school page and sign up there.</p><p><a class="btn" href="#/schools">Browse schools</a></p>'}</div>`);
+};
+R(/^\/owner-login$/, async () => { if (S.me && S.me.role === 'owner') return SW.go('#/owner'); SW.go('#/login'); });
+R(/^\/signup$/, async () => {
+  if (S.me) return SW.afterLogin();
+  if (!S.slug) {
+    const p = await api('/platform/public');
+    return SW.authBox(`<h2>Sign up</h2><p>Accounts are created on your school's page. Choose your school:</p>${p.schools.map((s) => `<p><a class="btn line" href="/s/${encodeURIComponent(s.slug)}#/signup">${esc(s.name)}</a></p>`).join('')}<p class="muted">Want to run your own school? <a href="#/apply">Apply here</a>.</p>`, 'signup');
+  }
+  SW.authBox(`<h2>Create your account</h2><p class="muted">Joining <strong>${esc(S.cfg.school.name)}</strong></p>
+  <form data-form="signup"><label>Full name<input name="full_name" required maxlength="120" autocomplete="name"></label>
+  <label>Email<input name="email" type="email" required autocomplete="email"></label>
+  <label>Password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
+  <label>I am joining as<select name="role" id="roleSel"><option value="student">A student</option><option value="instructor">An instructor (needs approval)</option></select></label>
+  <div id="instFields" class="hidden"><label>Qualifications<input name="qualifications" maxlength="500"></label><label>Skills<input name="skills" maxlength="500"></label><label>Courses you can teach<input name="proposed_courses" maxlength="500"></label><label>Teaching experience<textarea name="experience" maxlength="1500"></textarea></label></div>
+  <button class="btn" type="submit">Sign up</button><p class="formmsg"></p></form>
+  <p class="muted">Already have an account? <a href="#/login">Log in</a>.</p>`, 'signup');
+  $('#roleSel').addEventListener('change', (e) => $('#instFields').classList.toggle('hidden', e.target.value !== 'instructor'));
+});
+SW.forms.signup = async (f, m) => {
+  const v = SW.formObj(f), d = await post('/auth/register', v);
+  await post('/auth/login', { email: v.email, password: v.password });
+  await SW.refreshMe(); SW.header(); SW.toast(d.message || 'Account created.'); SW.go('#/dash');
+};
+R(/^\/forgot$/, async () => SW.authBox(`<h2>Reset your password</h2><p class="muted">Enter your account email. We will send a reset link from no-reply@subwares.com. It works for one hour.</p>
+  <form data-form="forgot"><label>Email<input name="email" type="email" required autocomplete="username"></label><button class="btn" type="submit">Send reset link</button><p class="formmsg"></p></form><p><a href="#/login">Back to log in</a></p>`, 'login'));
+SW.forms.forgot = async (f, m) => { const d = await post('/auth/forgot', SW.formObj(f)); SW.msg(m, d.message, 'ok'); };
+SW.viewReset = async (token) => {
+  SW.header();
+  SW.render(`<div class="wrap narrow"><div class="card"><h2>Choose a new password</h2><form data-form="reset"><input type="hidden" name="token" value="${esc(token)}"><label>New password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><label>Repeat password<input name="again" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn" type="submit">Save password</button><p class="formmsg"></p></form></div></div>`);
+};
+SW.forms.reset = async (f, m) => {
+  const v = SW.formObj(f); if (v.password !== v.again) throw new Error('The two passwords do not match.');
+  await post('/auth/reset', { token: v.token, password: v.password });
+  history.replaceState(null, '', location.pathname); SW.toast('Password changed. Please log in.'); SW.go('#/login');
+};
+SW.viewVerify = async (token) => {
+  SW.header();
+  SW.render('<div class="wrap narrow"><div class="card"><h2>Verifying your email…</h2></div></div>');
+  try { await post('/auth/verify-email', { token }); await SW.refreshMe(); SW.render('<div class="wrap narrow"><div class="callout"><h3>Email verified</h3><p>Thank you. Your email address is confirmed.</p></div><p><a class="btn" href="#/dash">Continue</a></p></div>'); }
+  catch (x) { SW.render(`<div class="wrap narrow"><div class="callout bad"><h3>Could not verify</h3><p>${esc(x.message)}</p></div></div>`); }
+  history.replaceState(null, '', location.pathname);
+};
+R(/^\/profile$/, async () => {
+  if (!SW.needLogin()) return;
+  const u = S.me;
+  SW.render(`<div class="wrap narrow"><h2>My profile</h2>
+  <form class="card" data-form="profile"><label>Full name<input name="full_name" value="${esc(u.full_name)}" required></label><p class="meta">Email: ${esc(u.email)} ${u.email_verified ? SW.badge('verified') : '<span class="badge pending">not verified</span> <button class="linkbtn" type="button" data-act="resend-verify">Resend verification email</button>'}</p><button class="btn" type="submit">Save</button><p class="formmsg"></p></form>
+  <form class="card" data-form="password"><h3>Change password</h3><label>Current password<input name="current" type="password" required autocomplete="current-password"></label><label>New password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn" type="submit">Change password</button><p class="formmsg"></p></form></div>`);
+});
+SW.forms.profile = async (f, m) => { await patch('/auth/profile', SW.formObj(f)); await SW.refreshMe(); SW.header(); SW.msg(m, 'Saved.', 'ok'); };
+SW.forms.password = async (f, m) => { const v = SW.formObj(f); await post('/auth/password', { current: v.current, password: v.password }); f.reset(); SW.msg(m, 'Password changed.', 'ok'); };
+SW.acts['resend-verify'] = async () => { const d = await post('/auth/resend-verification'); SW.toast(d.message || 'Verification email sent.'); };
+
+// ---------- certificate (printable) ----------
+R(/^\/cert\/(.+)$/, async (id) => {
+  if (!SW.needLogin()) return;
+  const { certificates } = await api('/me/certificates');
+  const c = certificates.find((x) => x.id === id);
+  if (!c) return SW.render('<div class="wrap"><h2>Certificate not found</h2></div>');
+  const link = location.origin + '/#/verify/' + c.verification_code;
+  SW.render(`<div class="wrap"><div class="btnrow noprint"><button class="btn" data-act="print">Print or save as PDF</button><a class="btn line" href="#/dash">Back</a></div>
+  <div class="cert ${c.status === 'issued' ? '' : 'revoked'}"><p class="eyebrow">${esc(c.school_name)}</p><h1>Certificate of Completion</h1><p>This certifies that</p><div class="who">${esc(c.full_name)}</div>
+  <p>has successfully completed</p><h2>${esc(c.course_title)}</h2>${c.final_score != null ? `<p>Final result: <strong>${SW.pct(c.final_score)}</strong></p>` : ''}
+  <p>Issued ${SW.date(c.issued_at)}</p><p class="code">Certificate no. ${esc(c.certificate_number)}<br>Verify at ${esc(link)}<br>Verification code: ${esc(c.verification_code)}</p></div></div>`);
+});
+SW.acts.print = () => window.print();

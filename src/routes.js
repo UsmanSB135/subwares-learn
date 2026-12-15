@@ -1,64 +1,23 @@
 // All API routes. Every query that touches school data is scoped by c.school.id,
 // and every permission is derived from c.access (see worker.js -> loadAccess).
 
+import { routes, add, dispatch, first, all, run, isManager, need, shareUrl, publicSchool, courseInSchool, canTeach, safeUrl } from './core.js';
 import {
   json, fail, readBody, clean, normEmail, isEmail, isHexColor, slugify, uid,
   hashPassword, verifyPassword, burnPasswordTime, safeEqual,
-  createSession, sessionCookie, clearCookie, readCookie, COOKIE_NAME, sha256,
-  allow, clientIp, audit,
+  createSession, sessionCookie, clearCookie, readCookie, COOKIE_NAME, sha256, randomToken,
+  allow, clientIp, audit, sendMail, notify,
 } from './lib.js';
+import './routes2.js';
+import './routes3.js';
 
-const routes = [];
-const add = (method, pattern, handler) => {
-  const keys = [];
-  const re = new RegExp('^' + pattern.replace(/:([a-z_]+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler });
-};
-
-export async function dispatch(c) {
-  for (const r of routes) {
-    if (r.method !== c.method) continue;
-    const m = c.path.match(r.re);
-    if (!m) continue;
-    c.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-    return r.handler(c);
-  }
-  return fail('API endpoint not found.', 404);
-}
-
-// ---------- helpers ----------
-const first = (c, sql, ...a) => c.env.DB.prepare(sql).bind(...a).first();
-const all = async (c, sql, ...a) => (await c.env.DB.prepare(sql).bind(...a).all()).results;
-const run = (c, sql, ...a) => c.env.DB.prepare(sql).bind(...a).run();
-
-const isManager = (c) => c.access.role === 'owner' || c.access.role === 'school_admin';
-const need = {
-  user: (c) => (c.user ? null : fail('Please sign in.', 401)),
-  manager: (c) => (!c.user ? fail('Please sign in.', 401) : isManager(c) ? null : fail('School administrator access required.', 403)),
-  owner: (c) => (!c.user ? fail('Please sign in.', 401) : c.user.role === 'owner' ? null : fail('Platform owner access required.', 403)),
-  student: (c) => (!c.user ? fail('Please sign in.', 401) : c.access.role === 'student' ? null : fail('Student access in this school is required.', 403)),
-};
-
-const shareUrl = (c, slug) => new URL('/s/' + slug, c.env.SITE_URL || c.url.origin).toString();
-const publicSchool = (s) => ({
-  name: s.name, slug: s.slug, description: s.description, logo_url: s.logo_url,
-  brand_color: s.brand_color, contact_email: s.contact_email,
-});
 const ownerExists = async (c) => !!(await first(c, "SELECT 1 AS x FROM users WHERE role='owner' LIMIT 1"));
 export const setupAvailable = async (env) => {
   if (!env.BOOTSTRAP_TOKEN) return false;
   return !(await env.DB.prepare("SELECT 1 AS x FROM users WHERE role='owner' LIMIT 1").first());
 };
 
-async function courseInSchool(c, courseId) {
-  return first(c, 'SELECT * FROM courses WHERE id=? AND school_id=?', courseId, c.school.id);
-}
-async function canTeach(c, courseId) {
-  if (isManager(c)) return true;
-  if (c.access.role !== 'instructor') return false;
-  return !!(await first(c, 'SELECT id FROM course_assignments WHERE course_id=? AND instructor_id=? AND school_id=?',
-    courseId, c.user.id, c.school.id));
-}
+
 const seedPages = (c, schoolId, name, contactEmail) => [
   c.env.DB.prepare('INSERT OR IGNORE INTO pages(school_id,slug,title,body) VALUES(?,?,?,?)')
     .bind(schoolId, 'about', 'About ' + name, `${name} learning portal.`),
@@ -105,6 +64,7 @@ add('POST', '/api/enquiries', async (c) => {
   const name = clean(d.name, 120), email = normEmail(d.email), message = clean(d.message, 2000);
   if (!name || !isEmail(email) || message.length < 10) return fail('Enter your name, a valid email and a message of at least 10 characters.');
   await run(c, 'INSERT INTO enquiries(id,school_id,name,email,message) VALUES(?,?,?,?,?)', uid(), c.school.id, name, email, message);
+  await sendMail(c.env, { to: c.school.contact_email || c.env.CONTACT_EMAIL, subject: `New enquiry for ${c.school.name}`, text: `From: ${name} <${email}>\n\n${message}` });
   return json({ message: 'Thank you. Your message has been received and we will reply by email.' }, 201);
 });
 
@@ -155,6 +115,7 @@ add('POST', '/api/setup/owner', async (c) => {
 // Authentication
 // ======================================================================
 add('POST', '/api/auth/register', async (c) => {
+  if (!c.school) return fail('Open your school page to create an account.', 400);
   if (!(await allow(c.env, 'reg:' + clientIp(c.req), 10, 3600000))) return fail('Too many attempts. Try again later.', 429);
   const d = await readBody(c.req);
   const name = clean(d.full_name, 120), email = normEmail(d.email), password = String(d.password || '');
@@ -164,6 +125,9 @@ add('POST', '/api/auth/register', async (c) => {
   if (normEmail(c.env.OWNER_EMAIL) === email && !(await ownerExists(c))) return fail('This email address is reserved.', 409);
 
   const wantsInstructor = d.role === 'instructor';
+  if (!wantsInstructor && c.school.student_limit &&
+      (await first(c, "SELECT COUNT(*) n FROM school_memberships WHERE school_id=? AND school_role='student' AND status='active'", c.school.id)).n >= c.school.student_limit)
+    return fail('This school has reached its student limit. Please contact the school.', 409);
   const userId = uid();
   const ph = await hashPassword(password);
   const stmts = [
@@ -178,6 +142,11 @@ add('POST', '/api/auth/register', async (c) => {
   }
   try { await c.env.DB.batch(stmts); } catch { return fail('That email address is already registered. Sign in instead.', 409); }
   await audit(c.env, c.school.id, userId, 'account.registered', 'user', userId, wantsInstructor ? 'instructor' : 'student');
+  try {
+    const vt = randomToken(32);
+    await c.env.DB.prepare("INSERT INTO password_tokens(token_hash,user_id,purpose,expires_at) VALUES(?,?, 'verify', ?)").bind(await sha256(vt), userId, new Date(Date.now() + 72 * 3600000).toISOString()).run();
+    await sendMail(c.env, { to: email, subject: `Welcome to ${c.school.name}`, text: `Hello ${name}, your account is ready. Please confirm your email address.`, linkUrl: `${(c.env.SITE_URL || c.url.origin).replace(/\/$/, '')}/#verify=${vt}`, linkLabel: 'Confirm my email' });
+  } catch { /* welcome email is best effort */ }
   return json({ message: wantsInstructor
     ? 'Application submitted. Sign in to follow its status; an administrator will review it.'
     : 'Account created. Please sign in.' }, 201);
@@ -210,6 +179,7 @@ add('GET', '/api/auth/me', async (c) =>
 
 add('POST', '/api/auth/join', async (c) => {
   const g = need.user(c); if (g) return g;
+  if (!c.school) return fail('Open your school page first.', 400);
   if (c.access.role) return fail('You already belong to this school.', 409);
   if (c.user.role === 'owner') return fail('Owner accounts already have access.', 409);
   await run(c, `INSERT OR IGNORE INTO school_memberships(id,school_id,user_id,school_role,status) VALUES(?,?,?,'student','active')`,
@@ -225,8 +195,12 @@ add('GET', '/api/platform/schools', async (c) => {
   const rows = await all(c,
     `SELECT s.id,s.name,s.slug,s.description,s.brand_color,s.contact_email,s.status,s.created_at,
             (SELECT COUNT(*) FROM school_memberships m WHERE m.school_id=s.id AND m.school_role='student' AND m.status='active') AS students,
-            (SELECT COUNT(*) FROM courses co WHERE co.school_id=s.id) AS courses
-       FROM schools s ORDER BY s.name`);
+            (SELECT COUNT(*) FROM courses co WHERE co.school_id=s.id) AS courses,
+            (SELECT COUNT(*) FROM school_memberships m WHERE m.school_id=s.id AND m.school_role='instructor' AND m.status='active') AS instructors,
+            s.student_limit,
+            (SELECT u.email FROM school_memberships m JOIN users u ON u.id=m.user_id WHERE m.school_id=s.id AND m.school_role='school_admin' ORDER BY m.created_at LIMIT 1) AS admin_email,
+            (SELECT u.full_name FROM school_memberships m JOIN users u ON u.id=m.user_id WHERE m.school_id=s.id AND m.school_role='school_admin' ORDER BY m.created_at LIMIT 1) AS admin_name
+       FROM schools s ORDER BY s.status='pending' DESC, s.name`);
   return json({ schools: rows.map((s) => ({ ...s, share_url: shareUrl(c, s.slug) })) });
 });
 
@@ -266,9 +240,15 @@ add('POST', '/api/platform/schools', async (c) => {
 add('PATCH', '/api/platform/schools/:id', async (c) => {
   const g = need.owner(c); if (g) return g;
   const d = await readBody(c.req);
-  if (!['active', 'suspended'].includes(d.status)) return fail('Status must be active or suspended.');
+  if (!['active', 'suspended', 'pending'].includes(d.status)) return fail('Status must be active, suspended or pending.');
+  const sch = await first(c, 'SELECT id,name,slug,status FROM schools WHERE id=?', c.params.id);
+  if (!sch) return fail('School not found.', 404);
   await run(c, 'UPDATE schools SET status=? WHERE id=?', d.status, c.params.id);
   await audit(c.env, c.params.id, c.user.id, 'school.' + d.status, 'school', c.params.id);
+  if (d.status === 'active' && sch.status === 'pending') {
+    for (const a of await all(c, "SELECT u.id FROM school_memberships m JOIN users u ON u.id=m.user_id WHERE m.school_id=? AND m.school_role='school_admin'", sch.id))
+      await notify(c.env, { userId: a.id, schoolId: sch.id, title: `${sch.name} is approved`, body: `Your school is live at ${shareUrl(c, sch.slug)}. Sign in to add courses and people.`, link: `/s/${sch.slug}`, email: true });
+  }
   return json({ message: 'School updated.' });
 });
 
@@ -350,9 +330,16 @@ add('POST', '/api/enrollments', async (c) => {
     const n = await first(c, "SELECT COUNT(*) AS n FROM enrollments WHERE course_id=? AND status IN ('pending','approved')", course.id);
     if (n.n >= course.enrollment_limit) return fail('This course has reached its enrolment limit.', 409);
   }
+  const pre = await first(c, 'SELECT prerequisite_course_id AS p FROM courses WHERE id=?', course.id);
+  let note = clean(d.note, 500);
+  if (pre && pre.p && !(await first(c, "SELECT 1 x FROM certificates WHERE student_id=? AND course_id=? AND status='issued'", c.user.id, pre.p))) {
+    const pc = await first(c, 'SELECT title FROM courses WHERE id=?', pre.p);
+    if (!note) return json({ error: `This course follows "${pc ? pc.title : 'a previous course'}". Complete that first, or describe your equivalent qualification so an administrator can review it.`, need_note: true }, 409);
+    note = 'EQUIVALENT QUALIFICATION CLAIMED: ' + note;
+  }
   try {
-    await run(c, "INSERT INTO enrollments(id,school_id,student_id,course_id,delivery_mode,status) VALUES(?,?,?,?,?,'pending')",
-      uid(), c.school.id, c.user.id, course.id, d.delivery_mode === 'instructor-led' ? 'instructor-led' : 'self-paced');
+    await run(c, "INSERT INTO enrollments(id,school_id,student_id,course_id,delivery_mode,status,note) VALUES(?,?,?,?,?,'pending',?)",
+      uid(), c.school.id, c.user.id, course.id, d.delivery_mode === 'instructor-led' ? 'instructor-led' : 'self-paced', note);
   } catch { return fail('You have already applied for this course.', 409); }
   return json({ message: 'Application submitted for approval.' }, 201);
 });
@@ -361,9 +348,19 @@ add('PATCH', '/api/admin/enrollments/:id', async (c) => {
   const g = need.manager(c); if (g) return g;
   const d = await readBody(c.req);
   if (!['approved', 'rejected'].includes(d.status)) return fail('Status must be approved or rejected.');
-  const res = await run(c, 'UPDATE enrollments SET status=? WHERE id=? AND school_id=?', d.status, c.params.id, c.school.id);
-  if (!res.meta.changes) return fail('Application not found.', 404);
+  const e = await first(c, 'SELECT e.*,co.title FROM enrollments e JOIN courses co ON co.id=e.course_id WHERE e.id=? AND e.school_id=?', c.params.id, c.school.id);
+  if (!e) return fail('Application not found.', 404);
+  let cohortId = e.cohort_id;
+  if (d.status === 'approved' && d.cohort_id) {
+    const ch = await first(c, 'SELECT * FROM cohorts WHERE id=? AND school_id=? AND course_id=?', clean(d.cohort_id, 80), c.school.id, e.course_id);
+    if (!ch) return fail('That cohort does not belong to this course.');
+    if (ch.capacity && ch.id !== e.cohort_id && (await first(c, "SELECT COUNT(*) n FROM enrollments WHERE cohort_id=? AND status='approved'", ch.id)).n >= ch.capacity) return fail('That cohort is full.', 409);
+    cohortId = ch.id;
+  }
+  await run(c, 'UPDATE enrollments SET status=?,cohort_id=? WHERE id=?', d.status, cohortId, e.id);
   await audit(c.env, c.school.id, c.user.id, 'enrollment.' + d.status, 'enrollment', c.params.id);
+  await notify(c.env, { userId: e.student_id, schoolId: c.school.id, title: d.status === 'approved' ? `You are in: ${e.title}` : `Your application for ${e.title} was not approved`,
+    body: d.status === 'approved' ? 'Your course is open. Start with Week 1.' : 'Contact your school administrator if you have questions.', link: `/s/${c.school.slug}#course=${e.course_id}`, email: true });
   return json({ message: 'Application ' + d.status + '.' });
 });
 
@@ -399,7 +396,7 @@ add('POST', '/api/admin/assign-instructor', async (c) => {
 
 add('PUT', '/api/pages/:slug', async (c) => {
   const g = need.manager(c); if (g) return g;
-  if (!['about', 'contact'].includes(c.params.slug)) return fail('Only the About and Contact pages can be edited.');
+  if (!/^[a-z0-9-]{1,40}$/.test(c.params.slug)) return fail('Page address must use letters, numbers and hyphens.');
   const d = await readBody(c.req);
   await run(c,
     `INSERT INTO pages(school_id,slug,title,body,updated_by,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
@@ -425,8 +422,9 @@ add('POST', '/api/lessons', async (c) => {
   const title = clean(d.title, 200);
   if (!title) return fail('Lesson title is required.');
   const lid = uid();
-  await run(c, 'INSERT INTO lessons(id,school_id,course_id,title,body,resource_url,sort_order,published,created_by) VALUES(?,?,?,?,?,?,?,?,?)',
-    lid, c.school.id, course.id, title, clean(d.body, 8000), safeUrl(d.resource_url), Number(d.sort_order) || 0, d.published ? 1 : 0, c.user.id);
+  await run(c, 'INSERT INTO lessons(id,school_id,course_id,title,body,resource_url,sort_order,published,created_by,week,kind,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    lid, c.school.id, course.id, title, clean(d.body, 12000), safeUrl(d.resource_url), Number(d.sort_order) || 0, d.published ? 1 : 0, c.user.id,
+    Math.min(60, Math.max(1, Math.floor(Number(d.week)) || 1)), ['reading', 'video', 'file', 'link', 'page'].includes(d.kind) ? d.kind : 'reading', clean(d.file_id, 80) || null);
   return json({ id: lid, message: 'Lesson saved.' }, 201);
 });
 
@@ -438,11 +436,13 @@ add('POST', '/api/assignments', async (c) => {
   const title = clean(d.title, 200);
   if (!title) return fail('Assignment title is required.');
   const aid = uid();
-  const rubric = Array.isArray(d.rubric) ? d.rubric.slice(0, 30).map((r) => ({ criterion: clean(r.criterion, 200), points: Number(r.points) || 0 })) : [];
+  const rubric = Array.isArray(d.rubric) ? d.rubric.slice(0, 30).map((r) => ({ criterion: clean(r.criterion, 200), points: Math.max(0, Number(r.points) || 0), description: clean(r.description, 400) })) : [];
+  const rubricTotal = rubric.reduce((t, r) => t + r.points, 0);
   await run(c,
-    'INSERT INTO assignments(id,school_id,course_id,title,instructions,resource_url,due_at,rubric_json,max_score,published,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO assignments(id,school_id,course_id,title,instructions,resource_url,due_at,rubric_json,max_score,published,created_by,week,weight) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
     aid, c.school.id, course.id, title, clean(d.instructions, 8000), safeUrl(d.resource_url), clean(d.due_at, 40) || null,
-    JSON.stringify(rubric), Math.max(1, Number(d.max_score) || 100), d.published ? 1 : 0, c.user.id);
+    JSON.stringify(rubric), rubricTotal || Math.max(1, Number(d.max_score) || 100), d.published ? 1 : 0, c.user.id,
+    Math.min(60, Math.max(1, Math.floor(Number(d.week)) || 1)), Math.max(0, Number(d.weight) || 0));
   return json({ id: aid, message: 'Assignment created.' }, 201);
 });
 
@@ -457,6 +457,10 @@ add('POST', '/api/announcements', async (c) => {
   if (!title || !body) return fail('Title and message are required.');
   await run(c, 'INSERT INTO announcements(id,school_id,course_id,title,body,published,created_by) VALUES(?,?,?,?,?,1,?)',
     uid(), c.school.id, courseId, title, body, c.user.id);
+  const audience = courseId
+    ? await all(c, "SELECT DISTINCT student_id AS id FROM enrollments WHERE course_id=? AND status='approved'", courseId)
+    : await all(c, "SELECT user_id AS id FROM school_memberships WHERE school_id=? AND status='active'", c.school.id);
+  for (const a of audience.slice(0, 500)) if (a.id !== c.user.id) await notify(c.env, { userId: a.id, schoolId: c.school.id, title, body: body.slice(0, 300), link: courseId ? `/s/${c.school.slug}#course=${courseId}` : `/s/${c.school.slug}` });
   return json({ message: 'Announcement posted.' }, 201);
 });
 
@@ -468,12 +472,17 @@ add('POST', '/api/submissions', async (c) => {
   if (!(await first(c, "SELECT id FROM enrollments WHERE student_id=? AND course_id=? AND status='approved'", c.user.id, a.course_id)))
     return fail('You must be approved for this course before submitting.', 403);
   const text = clean(d.response_text, 8000), link = safeUrl(d.attachment_url);
-  if (!text && !link) return fail('Add an answer or a link to your file.');
+  let fileId = clean(d.file_id, 80) || null;
+  if (fileId && !(await first(c, "SELECT id FROM files WHERE id=? AND user_id=? AND kind='submission'", fileId, c.user.id))) fileId = null;
+  if (!text && !link && !fileId) return fail('Add an answer, upload a file, or paste a link to your work.');
+  const existing = await first(c, 'SELECT id,status FROM submissions WHERE assignment_id=? AND student_id=?', a.id, c.user.id);
+  if (existing) {
+    if (existing.status !== 'returned') return fail('You have already submitted this. Your instructor can return it to you for resubmission.', 409);
+    await run(c, "UPDATE submissions SET response_text=?,attachment_url=?,file_id=?,status='submitted',submitted_at=CURRENT_TIMESTAMP WHERE id=?", text, link, fileId, existing.id);
+    return json({ id: existing.id, message: 'Resubmission received.' }, 201);
+  }
   const sid = uid();
-  try {
-    await run(c, 'INSERT INTO submissions(id,school_id,assignment_id,student_id,response_text,attachment_url) VALUES(?,?,?,?,?,?)',
-      sid, c.school.id, a.id, c.user.id, text, link);
-  } catch { return fail('A submission already exists. Ask your instructor to enable a resubmission.', 409); }
+  await run(c, 'INSERT INTO submissions(id,school_id,assignment_id,student_id,response_text,attachment_url,file_id) VALUES(?,?,?,?,?,?,?)', sid, c.school.id, a.id, c.user.id, text, link, fileId);
   return json({ id: sid, message: 'Submission received.' }, 201);
 });
 
@@ -481,21 +490,28 @@ add('PATCH', '/api/submissions/:id', async (c) => {
   const g = need.user(c); if (g) return g;
   const d = await readBody(c.req);
   const sub = await first(c,
-    'SELECT s.id,a.course_id,a.max_score FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.id=? AND s.school_id=?',
+    'SELECT s.id,s.student_id,a.course_id,a.max_score,a.title,a.rubric_json FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.id=? AND s.school_id=?',
     c.params.id, c.school.id);
   if (!sub || !(await canTeach(c, sub.course_id))) return fail('Submission not found.', 404);
-  const score = Number(d.score);
+  const feedback = clean(d.feedback, 4000);
+  if (d.decision === 'return') {
+    await run(c, "UPDATE submissions SET status='returned',feedback=?,graded_by=? WHERE id=?", feedback, c.user.id, sub.id);
+    await notify(c.env, { userId: sub.student_id, schoolId: c.school.id, title: `Please resubmit: ${sub.title}`, body: feedback.slice(0, 300), link: `/s/${c.school.slug}#course=${sub.course_id}`, email: true });
+    return json({ message: 'Returned to the student for resubmission.' });
+  }
+  let score = Number(d.score), scores = [];
+  if (Array.isArray(d.rubric_scores)) {
+    const rub = JSON.parse(sub.rubric_json || '[]');
+    scores = rub.map((r, i) => Math.min(r.points, Math.max(0, Number(d.rubric_scores[i]) || 0)));
+    score = scores.reduce((t, x) => t + x, 0);
+  }
   if (!Number.isFinite(score) || score < 0 || score > sub.max_score) return fail(`Score must be between 0 and ${sub.max_score}.`);
-  await run(c, "UPDATE submissions SET score=?,feedback=?,status='graded',graded_by=?,graded_at=CURRENT_TIMESTAMP WHERE id=?",
-    score, clean(d.feedback, 4000), c.user.id, sub.id);
+  await run(c, "UPDATE submissions SET score=?,feedback=?,rubric_scores=?,status='graded',graded_by=?,graded_at=CURRENT_TIMESTAMP WHERE id=?",
+    score, feedback, JSON.stringify(scores), c.user.id, sub.id);
+  await notify(c.env, { userId: sub.student_id, schoolId: c.school.id, title: `Marked: ${sub.title}`, body: `You scored ${score} out of ${sub.max_score}.`, link: `/s/${c.school.slug}#course=${sub.course_id}`, email: true });
   return json({ message: 'Grade and feedback saved.' });
 });
 
-function safeUrl(v) {
-  const s = clean(v, 1000);
-  if (!s) return '';
-  try { const u = new URL(s); return ['http:', 'https:'].includes(u.protocol) ? u.toString() : ''; } catch { return ''; }
-}
 
 // ======================================================================
 // Dashboard (role specific, always for the current school only)
